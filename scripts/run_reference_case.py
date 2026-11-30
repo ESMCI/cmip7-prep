@@ -247,11 +247,13 @@ def parse_arguments():
         help="Print the commands that would run, and exit",
     )
     behaviour.add_argument(
-        "--keep-going",
-        action="store_true",
+        "--stop-on-failure",
+        action="store_false",
+        dest="keep_going",
+        default=True,
         help=(
-            "Continue after a failing time series or CMORization step instead "
-            "of stopping. Validation failures never stop a run whether this is "
+            "Stop after a failing time series or CMORization step instead "
+            "of keeping on going. Validation failures never stop a run whether this is "
             "given or not: validation reports rather than produces, and under "
             "--strict it fails while any requested variable is missing."
         ),
