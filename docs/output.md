@@ -198,7 +198,7 @@ The four labels mean different things, and only one of them needs chasing:
 
 `FAILED (n)`
 : Something went wrong. This is the only label worth chasing, and the table
-  lists the log for each one. Without `--keep-going` the run stops at the first
+  lists the log for each one. With `--stop-on-failure` the run stops at the first
   failure, because everything after it would read input that is not there.
 
 The run's own exit code is 1 only if something failed; warnings and validation
