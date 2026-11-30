@@ -355,7 +355,7 @@ def should_stop(stage: str, returncode: int, keep_going: bool) -> bool:
     Nor does the fx stage: the time-dependent steps after it read the time
     series, not anything it writes, so its failure is reported and no more.
 
-    Any other failure stops the run unless --keep-going. Everything after it
+    If other failure stops the run if keep_going is false. Everything after it
     would read input that is not there.
     """
     if returncode == 0 or stage in ("validate", "fx"):
@@ -698,7 +698,7 @@ def main():
         # Decided separately from recording.
         if should_stop(step.stage, outcome["returncode"], args.keep_going):
             logger.error(
-                "Stopping here; pass --keep-going to carry on past a failed %s step",
+                "Stopping here; don't pass --stop-on-failure to carry on past a failed %s step",
                 step.stage,
             )
             break
