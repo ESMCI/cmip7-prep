@@ -9,6 +9,7 @@ import xarray as xr
 
 from cmip7_prep.cmor_utils import encode_time_to_num
 from cmip7_prep.cmor_writer import (
+    hybrid_reference_pressure_in_pa,
     normalize_written_cf_metadata,
     pressure_values_in_pa,
 )
@@ -48,6 +49,26 @@ def test_pressure_values_in_pa_rejects_missing_units():
     """Formula pressure terms must declare their source units."""
     with pytest.raises(ValueError, match="must declare pressure units"):
         pressure_values_in_pa(xr.DataArray(100000.0), "PS")
+
+
+def test_hybrid_reference_pressure_defaults_to_cam_value():
+    """NorESM history without P0 uses CAM's standard reference pressure."""
+    assert hybrid_reference_pressure_in_pa(xr.Dataset()) == 100000.0
+
+
+@pytest.mark.parametrize("name", ["P0", "p0"])
+def test_hybrid_reference_pressure_reads_explicit_units(name):
+    """A declared P0 variable is converted to Pa."""
+    dataset = xr.Dataset({name: xr.DataArray(1000.0, attrs={"units": "hPa"})})
+
+    assert hybrid_reference_pressure_in_pa(dataset) == 100000.0
+
+
+def test_hybrid_reference_pressure_reads_global_attribute():
+    """A global P0 retains support for files that store it as metadata."""
+    dataset = xr.Dataset(attrs={"P0": 98000.0})
+
+    assert hybrid_reference_pressure_in_pa(dataset) == 98000.0
 
 
 def test_normalize_written_cf_metadata_repairs_hybrid_output(tmp_path):

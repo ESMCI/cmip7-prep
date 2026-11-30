@@ -260,6 +260,33 @@ def pressure_values_in_pa(value, name: str) -> np.ndarray:
     return np.asarray(value.values, dtype="f8") * factors[units]
 
 
+def hybrid_reference_pressure_in_pa(dataset: xr.Dataset) -> float:
+    """Return a scalar hybrid-coordinate reference pressure in Pa.
+
+    CAM normally supplies ``P0`` as a scalar coordinate or global attribute,
+    but some history outputs contain only the hybrid coefficients.  In the
+    latter case CAM's standard reference pressure is 100000 Pa.
+    """
+    for name in ("P0", "p0"):
+        if name in dataset:
+            values = pressure_values_in_pa(dataset[name], name)
+            if values.size != 1:
+                raise ValueError(f"{name} must be scalar, got shape {values.shape}.")
+            return float(values.item())
+
+    for name in ("P0", "p0"):
+        if name in dataset.attrs:
+            try:
+                return float(dataset.attrs[name])
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"{name} global attribute must be a scalar pressure in Pa"
+                ) from exc
+
+    logger.debug("P0 is absent; using CAM's default reference pressure of 100000 Pa")
+    return 100000.0
+
+
 def _append_external_variable(output: netCDF4.Dataset, name: str) -> None:
     """Add a variable name to the CF ``external_variables`` attribute."""
     existing = (
@@ -1200,20 +1227,11 @@ class CmorSession(
                 zfactor_values=np.asarray(ds[hybi_name].values),
             )
 
-            # p0 scalar
-            p0_name = next((name for name in ("P0", "p0") if name in ds), None)
-            if p0_name is None:
-                raise KeyError("Hybrid sigma coordinates require P0 or p0.")
-            p0_values = pressure_values_in_pa(ds[p0_name], p0_name)
-            if p0_values.size != 1:
-                raise ValueError(
-                    f"{p0_name} must be scalar, got shape {p0_values.shape}."
-                )
             cmor.zfactor(
                 zaxis_id=alevh_id,
                 zfactor_name="p0",
                 units="Pa",
-                zfactor_values=float(p0_values.item()),
+                zfactor_values=hybrid_reference_pressure_in_pa(ds),
             )
 
             # ps(time,lat,lon) zfactor must be DEFINED before the main variable
@@ -1297,20 +1315,11 @@ class CmorSession(
                 zfactor_bounds=np.asarray(ds[hybi_name].values),
             )
 
-            # p0 scalar
-            p0_name = next((name for name in ("P0", "p0") if name in ds), None)
-            if p0_name is None:
-                raise KeyError("Hybrid sigma coordinates require P0 or p0.")
-            p0_values = pressure_values_in_pa(ds[p0_name], p0_name)
-            if p0_values.size != 1:
-                raise ValueError(
-                    f"{p0_name} must be scalar, got shape {p0_values.shape}."
-                )
             cmor.zfactor(
                 zaxis_id=alev_id,
                 zfactor_name="p0",
                 units="Pa",
-                zfactor_values=float(p0_values.item()),
+                zfactor_values=hybrid_reference_pressure_in_pa(ds),
             )
 
             # ps(time,lat,lon) zfactor must be DEFINED before the main variable
