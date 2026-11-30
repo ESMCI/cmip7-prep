@@ -241,7 +241,7 @@ def vertex_bounds_of(dataset, coord, coord_name: str):
     return None
 
 
-def pressure_values_in_pa(value, name: str) -> np.ndarray:
+def pressure_values_in_pa(value: xr.DataArray, name: str) -> np.ndarray:
     """Return pressure values in Pa, rejecting undeclared or unsupported units."""
     units = str(value.attrs.get("units", "")).strip().lower()
     factors = {
