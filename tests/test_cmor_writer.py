@@ -237,6 +237,8 @@ def test_cmor_writes_soil_pools_on_custom_string_axis(tmp_path):
     ds["lon"].attrs["units"] = "degrees_east"
 
     class VDef:  # pylint: disable=too-few-public-methods
+        """Variable definition for cSoilPools."""
+
         name = "cSoilPools"
         branded_variable_name = branded
         units = "kg m-2"
@@ -244,7 +246,11 @@ def test_cmor_writes_soil_pools_on_custom_string_axis(tmp_path):
         levels = {}
 
     class CMIPVar:  # pylint: disable=too-few-public-methods
+        """CMIP variable definition for cSoilPools."""
+
         class BrandedName:  # pylint: disable=too-few-public-methods
+            """Branded name for cSoilPools."""
+
             name = branded
 
         branded_variable_name = BrandedName()
