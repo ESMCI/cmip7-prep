@@ -210,6 +210,78 @@ def test_cmor_writes_mapped_vegetation_types(
         )
 
 
+def test_cmor_writes_soil_pools_on_custom_string_axis(tmp_path):
+    """CMOR accepts model-defined soil-pool labels."""
+    branded = "cSoilPools_tavg-u-hxy-lnd"
+    values = np.arange(48.0).reshape(2, 3, 4, 2)
+    ds = xr.Dataset(
+        {
+            branded: (
+                ("time", "soilpools", "lat", "lon"),
+                values,
+            ),
+            "time": ("time", [15, 45]),
+            "time_bnds": (("time", "bnds"), [[0, 30], [30, 60]]),
+            "soilpools": (
+                "soilpools",
+                np.array(["active", "passive", "slow"]),
+            ),
+            "lat": ("lat", [-60.0, 0.0, 30.0, 60.0]),
+            "lon": ("lon", [45.0, 135.0]),
+        }
+    )
+    ds["time"].attrs.update(
+        units="days since 2000-01-01", calendar="noleap", bounds="time_bnds"
+    )
+    ds["lat"].attrs["units"] = "degrees_north"
+    ds["lon"].attrs["units"] = "degrees_east"
+
+    class VDef:  # pylint: disable=too-few-public-methods
+        name = "cSoilPools"
+        branded_variable_name = branded
+        units = "kg m-2"
+        table = "land"
+        levels = {}
+
+    class CMIPVar:  # pylint: disable=too-few-public-methods
+        class BrandedName:  # pylint: disable=too-few-public-methods
+            name = branded
+
+        branded_variable_name = BrandedName()
+
+    tables_root = Path(__file__).parent.parent / "cmip7-cmor-tables"
+    cfg = build_dataset_cfg(
+        model="noresm",
+        resolution="NorESM3-LM",
+        experiment="piControl",
+        frequency="mon",
+        ripf="r1i1p1f1",
+        tables_root=tables_root,
+        data_version="v20261103",
+        realm="land",
+    )
+    with CmorSession(
+        tables_root=tables_root,
+        dataset_attrs=cfg,
+        log_dir=tmp_path,
+        log_name="cmor_cSoilPools.log",
+        outdir=tmp_path / "cmor",
+        realm="land",
+    ) as session:
+        written_path = session.write_variable(ds, CMIPVar(), VDef())
+
+    with xr.open_dataset(written_path) as written:
+        labels = [
+            value.decode() if isinstance(value, bytes) else str(value)
+            for value in written["sector"].values
+        ]
+        assert labels == ["active", "passive", "slow"]
+        np.testing.assert_allclose(
+            written["cSoilPools"].values,
+            values,
+        )
+
+
 def test_cmor_session_multiple_timeseries(tmp_path):
     """Test CmorSession with multiple timeseries files (datasets)."""
     tables_root = Path(__file__).parent.parent / "cmip7-cmor-tables"
