@@ -36,6 +36,22 @@ written out of `validation_summary.json`, and the HTML index then shows no
 figures for that realm.
 :::
 
+## Validate a run with optional CAM diagnostics
+
+NorESM validation separates missing variables supplied by AeroCom or COSP from
+ordinary missing variables. This keeps a standard run from reporting optional
+diagnostics as workflow failures. If the simulation enabled either package,
+tell the reference-case driver so validation counts their output as required:
+
+```bash
+--cam-diag-pack aerocom cosp
+```
+
+Use one or both names, as appropriate for the simulation. The option also works
+when [running validation by hand](#run-one-stage-by-hand). Without it, package
+outputs appear under **Requires AeroCom / COSP output**, are not counted as
+missing, and do not cause a `--strict` validation failure.
+
 ## One realm, one frequency
 
 ```bash
@@ -94,6 +110,9 @@ python validate_cmor_output.py \
   --root-output-path <outdir>/cmor \
   --strict --plot-timeseries --plot-maps --html
 ```
+
+For a simulation that wrote optional CAM diagnostics, append
+`--cam-diag-pack aerocom cosp` (or the single enabled package).
 
 ## Publish the validation reports
 
