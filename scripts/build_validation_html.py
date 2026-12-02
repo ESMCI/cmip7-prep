@@ -8,6 +8,10 @@ This script scans ``<reports-dir>/*/validation_summary.json`` files written by
 realm or frequency adds a new subset directory; re-running this builder picks
 it up, so the interface grows incrementally.
 
+The site also shows the ``run_report*.json`` files that run_reference_case.py
+writes into the same directory: each step of a run with its result, time and
+workers, and the command the run was started with.
+
 The site needs no web server: all report data is embedded in ``site_data.js``
 and plot images are referenced with relative paths, so opening ``index.html``
 directly (``file://``) works, and the whole ``validation_reports/`` folder can
@@ -29,6 +33,8 @@ logger = logging.getLogger("cmip7_prep.build_validation_html")
 
 DATA_FILENAME = "site_data.js"
 INDEX_FILENAME = "index.html"
+# run_reference_case.py writes one run report for each period it is run over.
+RUN_REPORT_GLOB = "run_report*.json"
 
 
 def parse_args() -> argparse.Namespace:
@@ -107,6 +113,26 @@ def collect_reports(reports_dir: Path) -> list[dict[str, Any]]:
         if (report.get("scope") or {}).get("source_id")
         or scope_key(report) not in source_specific_scopes
     ]
+
+
+def _first_year(run: dict[str, Any]) -> int:
+    """Return the first year of a run report's period, or -1 without one."""
+    first = str(run.get("period") or "").split("-", 1)[0]
+    return int(first) if first.isdigit() else -1
+
+
+def collect_run_reports(reports_dir: Path) -> list[dict[str, Any]]:
+    """Load the run reports in a directory, earliest period first."""
+    runs = []
+    for path in sorted(reports_dir.glob(RUN_REPORT_GLOB)):
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            logger.warning("Skipping unreadable run report %s: %r", path, exc)
+            continue
+        if isinstance(payload, dict) and payload.get("steps"):
+            runs.append(payload)
+    return sorted(runs, key=_first_year)
 
 
 def _plot_href(subset_prefix: str, plot_path: str | None) -> str | None:
@@ -227,7 +253,50 @@ def build_variable_rows(
     return rows
 
 
-def build_site_data(subsets: list[dict[str, Any]]) -> dict[str, Any]:
+def _missing_cause(item: dict[str, Any] | None) -> str:
+    """Return why one variable was not written, from validation's diagnosis.
+
+    The order is that of the reason validate_cmor_output.py words, so the count
+    and the reason shown for a variable agree.
+    """
+    if not item:
+        return "not_written"
+    if not item.get("include_patterns"):
+        return "no_stream"
+    if item.get("fields_absent"):
+        return "field_absent"
+    if item.get("fields_in_other_history_files"):
+        return "other_stream"
+    if not item.get("source_model_vars"):
+        return "no_source_field"
+    return "step_log"
+
+
+def problem_counts(report: dict[str, Any]) -> dict[str, int]:
+    """Count one subset's problems by cause.
+
+    A variable is counted once. One with a CMOR log error is counted as that
+    and not as a variable that was not written.
+    """
+    with_errors = set(report.get("variables_with_log_errors", []))
+    diagnosis = {
+        item["variable"]: item for item in report.get("missing_variable_diagnosis", [])
+    }
+    counts: dict[str, int] = {"cmor_error": len(with_errors)}
+    for variable in set(report.get("expected_but_not_produced", [])) - with_errors:
+        cause = _missing_cause(diagnosis.get(variable))
+        counts[cause] = counts.get(cause, 0) + 1
+    counts["absent_from_other_realm"] = sum(
+        not item.get("found_in_output") for item in report.get("mapped_elsewhere", [])
+    )
+    counts["redundant_files"] = len(report.get("redundant_files", []))
+    counts["unreadable_files"] = len(report.get("inspection_errors", []))
+    return {cause: count for cause, count in counts.items() if count}
+
+
+def build_site_data(
+    subsets: list[dict[str, Any]], runs: list[dict[str, Any]] | None = None
+) -> dict[str, Any]:
     """Assemble the data payload embedded into the static site."""
     site_subsets = []
     for report in subsets:
@@ -238,6 +307,7 @@ def build_site_data(subsets: list[dict[str, Any]]) -> dict[str, Any]:
                 "generated_at": report.get("generated_at"),
                 "scope": report.get("scope", {}),
                 "counts": report.get("counts", {}),
+                "problem_counts": problem_counts(report),
                 "inspection_errors": report.get("inspection_errors", []),
                 "mapped_elsewhere": report.get("mapped_elsewhere", []),
                 "unmapped_requested_variables": report.get(
@@ -249,6 +319,7 @@ def build_site_data(subsets: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "subsets": site_subsets,
+        "runs": runs or [],
     }
 
 
@@ -414,6 +485,52 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 }
 .card .errbox div { white-space: pre-wrap; }
 .empty { color: var(--muted); text-align: center; padding: 2rem; }
+.run h2 { font-size: 1.05rem; margin: 0 0 0.25rem 0; }
+.run h3 { font-size: 0.95rem; margin: 1.25rem 0 0.4rem 0; }
+.run p { margin: 0.4rem 0; }
+.run td { vertical-align: top; }
+.run .num { white-space: nowrap; }
+.pnum {
+  display: inline-block;
+  min-width: 1.5rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  text-align: center;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--missing);
+  background: var(--missing-bg);
+}
+.pmark { display: inline-block; white-space: nowrap; margin-right: 0.9rem; }
+.bar span.accent { background: var(--accent); }
+.share { display: flex; align-items: center; gap: 0.5rem; }
+.share .bar { flex: 1; }
+.cmd {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.4rem 0.6rem;
+  margin: 0.3rem 0 0.6rem 0;
+}
+button.disclose {
+  border: none;
+  background: none;
+  padding: 0;
+  color: var(--accent);
+  font: inherit;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  text-align: left;
+  cursor: pointer;
+}
+button.disclose::before { content: "▸ "; }
+button.disclose[aria-expanded="true"]::before { content: "▾ "; }
+tr.step-detail td { background: var(--bg); }
+tr.step-group td { font-weight: 600; padding-top: 14px; }
 [hidden] { display: none !important; }
 </style>
 </head>
@@ -424,6 +541,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 </header>
 <nav class="tabs">
   <button id="tab-overview" class="active">Overview</button>
+  <button id="tab-run">Run</button>
   <button id="tab-browse">Browse</button>
 </nav>
 
@@ -431,6 +549,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   <div class="panel table-wrap" id="overview-table"></div>
   <div id="overview-subsets"></div>
 </section>
+
+<section id="view-run" hidden></section>
 
 <section id="view-browse" hidden>
   <div class="panel filters" id="browse-filters"></div>
@@ -580,20 +700,6 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
           return el("li", {}, [el("span", { "class": "mono", text: name })]);
         })));
       }
-      if (elsewhere.length > 0) {
-        body.appendChild(el("h3", { text: "Mapped to another realm (" + elsewhere.length + ")" }));
-        body.appendChild(el("ul", { "class": "issue-list" }, elsewhere.map(function (v) {
-          var entry = el("li", {}, [el("span", { "class": "mono", text: v.variable })]);
-          entry.appendChild(el("span", { "class": "reason", text: "Owner: " + v.owner_realms.join(", ") + (v.found_in_output ? "; found in shared output" : "; not found in shared output") }));
-          return entry;
-        })));
-      }
-      if (unmapped.length > 0) {
-        body.appendChild(el("h3", { text: "No mapping exists for variable (" + unmapped.length + ")" }));
-        body.appendChild(el("ul", { "class": "issue-list" }, unmapped.map(function (name) {
-          return el("li", {}, [el("span", { "class": "mono", text: name })]);
-        })));
-      }
       if (empty.length > 0) {
         body.appendChild(el("h3", { text: "Produced but with zero-length dimensions (" + empty.length + ")" }));
         body.appendChild(el("ul", { "class": "issue-list" }, empty.map(function (v) {
@@ -624,6 +730,314 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
       ]);
       container.appendChild(details);
     });
+  }
+
+  /* ---------------- Run ---------------- */
+
+  var OUTCOME_BADGE = { "ok": "ok", "reported problems": "missing", "warning": "missing" };
+
+  /* The causes build_validation_html.py counts problems under, in the words
+     the Run view reports them in: one variable or file, then several. A
+     problem's type number is its place in this list, so it is the same in
+     every report. */
+  var PROBLEM_KINDS = [
+    ["cmor_error", "variable with a CMOR error", "variables with a CMOR error"],
+    ["field_absent", "variable without its source field in the time series", "variables without their source field in the time series"],
+    ["other_stream", "variable with its source field in another history stream", "variables with their source field in another history stream"],
+    ["no_stream", "variable with no history stream declared", "variables with no history stream declared"],
+    ["no_source_field", "variable whose mapping names no source field", "variables whose mapping names no source field"],
+    ["step_log", "variable not written, for a reason in the step log", "variables not written, for a reason in the step log"],
+    ["not_written", "variable not written", "variables not written"],
+    ["absent_from_other_realm", "variable owned by another realm and absent", "variables owned by another realm and absent"],
+    ["redundant_files", "redundant file", "redundant files"],
+    ["unreadable_files", "unreadable file", "unreadable files"]
+  ];
+
+  function outcomeBadge(step) {
+    var label = step.outcome || "unknown";
+    var kind = OUTCOME_BADGE[label] || (label.indexOf("FAILED") === 0 ? "error" : "neutral");
+    return el("span", { "class": "badge " + kind, text: label });
+  }
+
+  function duration(seconds) {
+    if (seconds == null) { return "–"; }
+    if (seconds < 60) { return seconds.toFixed(1) + " s"; }
+    var minutes = Math.round(seconds / 60);
+    if (minutes < 60) { return minutes + " min"; }
+    return Math.floor(minutes / 60) + " h " + (minutes % 60) + " min";
+  }
+
+  function workerSeconds(step) { return (step.seconds || 0) * (step.workers || 1); }
+
+  function hours(seconds) {
+    var value = seconds / 3600;
+    if (value === 0) { return "0"; }
+    return value < 0.05 ? "<0.1" : value.toFixed(1);
+  }
+
+  function subsetForStep(run, step) {
+    if (step.stage !== "validate") { return null; }
+    return subsetOfStep(run, step);
+  }
+
+  // The validation report of a step's realm and frequency.
+  function subsetOfStep(run, step) {
+    var found = null;
+    DATA.subsets.forEach(function (subset) {
+      var scope = subset.scope || {};
+      if (scope.realm === step.realm && scope.frequency === step.frequency &&
+          (!run.experiment || scope.experiment === run.experiment)) {
+        found = subset;
+      }
+    });
+    return found;
+  }
+
+  function problemType(number, title) {
+    return el("span", { "class": "pnum", title: title, text: "type" + number });
+  }
+
+  /* One count and type for each problem a subset has, such as "6 of type2". */
+  function problemMarks(counts) {
+    var marks = [];
+    PROBLEM_KINDS.forEach(function (kind, index) {
+      var count = counts[kind[0]] || 0;
+      if (count === 0) { return; }
+      var words = count + " " + (count === 1 ? kind[1] : kind[2]);
+      marks.push(el("span", { "class": "pmark", title: words }, [
+        document.createTextNode(count + " of "),
+        problemType(index + 1, words)
+      ]));
+    });
+    return marks;
+  }
+
+  function reportedCell(run, step) {
+    var subset = subsetForStep(run, step);
+    if (subset) { return el("td", {}, problemMarks(subset.problem_counts || {})); }
+    if ((step.outcome || "").indexOf("FAILED") === 0) {
+      return el("td", { text: "The end of its log is under the step." });
+    }
+    return el("td", { text: step.note || writtenText(run, step) });
+  }
+
+  // How many of the variables a CMOR step should write are in the output, from
+  // the validation report of the same realm and frequency.
+  function writtenText(run, step) {
+    if (step.stage !== "cmor" && step.stage !== "fx") { return ""; }
+    var counts = (subsetOfStep(run, step) || {}).counts || {};
+    if (!counts.expected_variables) { return ""; }
+    return (counts.produced_variables || 0) + " of " + counts.expected_variables + " variables written";
+  }
+
+  function numCell(text) { return el("td", { "class": "num", text: text }); }
+
+  function headRow(labels, numeric) {
+    var row = el("tr");
+    labels.forEach(function (label) {
+      row.appendChild(el("th", numeric[label] ? { "class": "num", text: label } : { text: label }));
+    });
+    return el("thead", {}, [row]);
+  }
+
+  var STAGE_ORDER = ["timeseries", "fx", "cmor", "validate"];
+
+  function stageTable(steps) {
+    var order = [];
+    var byStage = {};
+    var total = 0;
+    steps.forEach(function (step) {
+      if (!byStage[step.stage]) {
+        byStage[step.stage] = { steps: 0, seconds: 0, workerSeconds: 0, workers: {} };
+        order.push(step.stage);
+      }
+      var stage = byStage[step.stage];
+      stage.steps += 1;
+      stage.seconds += step.seconds || 0;
+      stage.workerSeconds += workerSeconds(step);
+      stage.workers[step.workers || 1] = true;
+      total += step.seconds || 0;
+    });
+    order.sort(function (a, b) { return byStage[b].seconds - byStage[a].seconds; });
+    var numeric = { Steps: true, Workers: true, Time: true, "Worker hours": true };
+    var table = el("table", {}, [headRow(["Stage", "Steps", "Workers", "Time", "Worker hours", "Share of the time"], numeric)]);
+    var body = el("tbody");
+    order.forEach(function (name) {
+      var stage = byStage[name];
+      var percent = total > 0 ? 100 * stage.seconds / total : 0;
+      var fill = el("span", { "class": "accent" });
+      fill.style.width = percent + "%";
+      var row = el("tr", {}, [
+        el("td", { text: name }),
+        numCell(stage.steps),
+        numCell(Object.keys(stage.workers).join(", ")),
+        numCell(duration(stage.seconds)),
+        numCell(hours(stage.workerSeconds)),
+        el("td", {}, [el("div", { "class": "share" }, [
+          el("div", { "class": "bar" }, [fill]),
+          el("span", { "class": "num", text: percent.toFixed(0) + "%" })
+        ])])
+      ]);
+      body.appendChild(row);
+    });
+    table.appendChild(body);
+    return table;
+  }
+
+  function problemSummary(run, steps) {
+    var validated = 0;
+    var withProblems = 0;
+    var totals = {};
+    steps.forEach(function (step) {
+      var subset = subsetForStep(run, step);
+      if (!subset) { return; }
+      validated += 1;
+      var counts = subset.problem_counts || {};
+      if (Object.keys(counts).length > 0) { withProblems += 1; }
+      PROBLEM_KINDS.forEach(function (kind) {
+        totals[kind[0]] = (totals[kind[0]] || 0) + (counts[kind[0]] || 0);
+      });
+    });
+    if (validated === 0) {
+      return el("p", { text: "No validation report matches a step of this run." });
+    }
+    if (withProblems === 0) {
+      return el("p", { text: "None of the " + validated + " validated realm and frequency pairs has a problem." });
+    }
+    var body = el("tbody");
+    PROBLEM_KINDS.forEach(function (kind, index) {
+      if (!totals[kind[0]]) { return; }
+      body.appendChild(el("tr", {}, [
+        el("td", {}, [problemType(index + 1, kind[2])]),
+        el("td", { text: kind[2].charAt(0).toUpperCase() + kind[2].slice(1) }),
+        numCell(totals[kind[0]])
+      ]));
+    });
+    var table = el("table", {}, [headRow(["Type", "Problem", "In this run"], { "In this run": true }), body]);
+    return el("div", {}, [
+      el("p", { text: withProblems + " of " + validated + " validated realm and frequency pairs have problems." }),
+      el("div", { "class": "table-wrap" }, [table]),
+      el("p", { "class": "scopeline", text: "The step table gives how many variables or files have each type of problem. The Overview tab lists the variables." })
+    ]);
+  }
+
+  function stepDetail(step) {
+    var cell = el("td", { colspan: "6" });
+    cell.appendChild(el("div", { "class": "scopeline", text: "Started " + (step.started || "unknown") + ", finished " + (step.finished || "unknown") }));
+    cell.appendChild(el("div", { "class": "scopeline", text: "Log: " + (step.log || "unknown") }));
+    if ((step.log_tail || []).length > 0) {
+      cell.appendChild(el("div", { "class": "scopeline", text: "Last lines of the log" }));
+      cell.appendChild(el("div", { "class": "cmd", text: step.log_tail.join("\\n") }));
+    }
+    return el("tr", { "class": "step-detail", hidden: "" }, [cell]);
+  }
+
+  function stepTable(run, steps) {
+    var numeric = { Workers: true, Time: true, "Worker hours": true };
+    var table = el("table", {}, [headRow(["Step", "Result", "Workers", "Time", "Worker hours", "What it reported"], numeric)]);
+    var body = el("tbody");
+    // The steps are grouped by stage, and keep the order they ran in within a stage.
+    var stages = STAGE_ORDER.slice();
+    steps.forEach(function (step) {
+      if (stages.indexOf(step.stage) < 0) { stages.push(step.stage); }
+    });
+    stages.forEach(function (stage) {
+      var inStage = steps.filter(function (step) { return step.stage === stage; });
+      if (inStage.length === 0) { return; }
+      var seconds = inStage.reduce(function (sum, step) { return sum + (step.seconds || 0); }, 0);
+      body.appendChild(el("tr", { "class": "step-group" }, [el("td", { colspan: "6",
+        text: stage + " · " + inStage.length + (inStage.length === 1 ? " step · " : " steps · ") + duration(seconds) })]));
+      inStage.forEach(function (step) { addStepRows(run, body, step); });
+    });
+    table.appendChild(body);
+    return table;
+  }
+
+  function addStepRows(run, body, step) {
+    var toggle = el("button", { "class": "disclose", type: "button", "aria-expanded": "false", text: step.key });
+    var detail = stepDetail(step);
+    toggle.addEventListener("click", function () {
+      detail.hidden = !detail.hidden;
+      toggle.setAttribute("aria-expanded", String(!detail.hidden));
+    });
+    body.appendChild(el("tr", {}, [
+      el("td", { "class": "nowrap" }, [toggle]),
+      el("td", {}, [outcomeBadge(step)]),
+      numCell(step.workers || 1),
+      numCell(duration(step.seconds)),
+      numCell(hours(workerSeconds(step))),
+      reportedCell(run, step)
+    ]));
+    body.appendChild(detail);
+  }
+
+  function tally(steps) {
+    var counts = { ok: 0, reported: 0, warned: 0, failed: 0 };
+    steps.forEach(function (step) {
+      if (step.outcome === "ok") { counts.ok += 1; }
+      else if (step.outcome === "reported problems") { counts.reported += 1; }
+      else if (step.outcome === "warning") { counts.warned += 1; }
+      else { counts.failed += 1; }
+    });
+    return steps.length + " steps: " + counts.ok + " ok, " + counts.reported + " reported problems, " +
+      counts.warned + " with warnings, " + counts.failed + " failed";
+  }
+
+  function runPanel(run) {
+    var steps = run.steps || [];
+    var seconds = steps.reduce(function (sum, step) { return sum + (step.seconds || 0); }, 0);
+    var workerTotal = steps.reduce(function (sum, step) { return sum + workerSeconds(step); }, 0);
+    var panel = el("div", { "class": "panel run" });
+    var title = [run.period ? "Years " + run.period : "Every year present", run.experiment, run.case]
+      .filter(Boolean).join(" · ");
+    panel.appendChild(el("h2", { text: title }));
+    panel.appendChild(el("p", { text: tally(steps) + ". " + duration(seconds) + " in all, " + hours(workerTotal) + " worker hours." }));
+    panel.appendChild(el("div", { "class": "scopeline", text: "Case: " + (run.case_dir || "unknown") }));
+    panel.appendChild(el("div", { "class": "scopeline", text: "Output: " + (run.outdir || "unknown") }));
+    panel.appendChild(el("div", { "class": "scopeline", text: [
+      "Data version: " + (run.data_version || "unknown"),
+      run.variant_label ? "member " + run.variant_label : "",
+      run.model_res ? "resolution " + run.model_res : ""
+    ].filter(Boolean).join(" · ") }));
+
+    panel.appendChild(el("h3", { text: "Time by stage" }));
+    panel.appendChild(el("div", { "class": "table-wrap" }, [stageTable(steps)]));
+    panel.appendChild(el("p", { "class": "scopeline", text: "Worker hours are the time of a step multiplied by its worker processes." }));
+
+    panel.appendChild(el("h3", { text: "Reported problems" }));
+    panel.appendChild(problemSummary(run, steps));
+
+    panel.appendChild(el("h3", { text: "Steps" }));
+    panel.appendChild(el("div", { "class": "table-wrap" }, [stepTable(run, steps)]));
+    panel.appendChild(el("p", { "class": "scopeline", text: "Select a step to see when it ran and where its log is." }));
+
+    if ((run.skipped || []).length > 0) {
+      panel.appendChild(el("h3", { text: "Not run" }));
+      panel.appendChild(el("ul", { "class": "issue-list" }, run.skipped.map(function (reason) {
+        return el("li", { text: reason });
+      })));
+    }
+
+    panel.appendChild(el("h3", { text: "How it was started" }));
+    (run.invocations || []).forEach(function (invocation) {
+      panel.appendChild(el("div", { "class": "scopeline", text: "Started " + invocation.started +
+        (invocation.finished ? ", finished " + invocation.finished : ", not finished") }));
+      if (invocation.command) {
+        panel.appendChild(el("div", { "class": "cmd", text: invocation.command }));
+      }
+    });
+    return panel;
+  }
+
+  function renderRuns() {
+    var container = document.getElementById("view-run");
+    container.textContent = "";
+    var runs = DATA.runs || [];
+    if (runs.length === 0) {
+      container.appendChild(el("div", { "class": "panel empty", text: "No run report found. run_reference_case.py writes one for each period it is run over." }));
+      return;
+    }
+    runs.forEach(function (run) { container.appendChild(runPanel(run)); });
   }
 
   /* ---------------- Browse ---------------- */
@@ -800,14 +1214,16 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 
   /* ---------------- Tabs and init ---------------- */
 
+  var TABS = ["overview", "run", "browse"];
   function showTab(name) {
-    document.getElementById("view-overview").hidden = name !== "overview";
-    document.getElementById("view-browse").hidden = name !== "browse";
-    document.getElementById("tab-overview").classList.toggle("active", name === "overview");
-    document.getElementById("tab-browse").classList.toggle("active", name === "browse");
+    TABS.forEach(function (tab) {
+      document.getElementById("view-" + tab).hidden = tab !== name;
+      document.getElementById("tab-" + tab).classList.toggle("active", tab === name);
+    });
   }
-  document.getElementById("tab-overview").addEventListener("click", function () { showTab("overview"); });
-  document.getElementById("tab-browse").addEventListener("click", function () { showTab("browse"); });
+  TABS.forEach(function (tab) {
+    document.getElementById("tab-" + tab).addEventListener("click", function () { showTab(tab); });
+  });
 
   var totalVars = DATA.subsets.reduce(function (sum, subset) { return sum + subset.variables.length; }, 0);
   document.getElementById("site-meta").textContent =
@@ -816,6 +1232,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 
   renderOverviewTable();
   renderOverviewSubsets();
+  renderRuns();
   renderFilters();
   renderCards();
 })();
@@ -863,12 +1280,23 @@ def build_site(reports_dir: str | Path, html_dir: str | Path | None = None) -> P
     if html_dir != reports_dir:
         copied = sum(sync_plots(report, reports_dir, html_dir) for report in subsets)
         logger.info("Copied %d plot file(s) into %s", copied, html_dir)
-    data = build_site_data(subsets)
+    # A run report in a separate page directory replaces the one of the same
+    # period beside the validation reports.
+    by_period = {run.get("period"): run for run in collect_run_reports(reports_dir)}
+    if html_dir != reports_dir:
+        by_period.update(
+            (run.get("period"), run) for run in collect_run_reports(html_dir)
+        )
+    runs = sorted(by_period.values(), key=_first_year)
+    data = build_site_data(subsets, runs)
     write_site_data(data, html_dir / DATA_FILENAME)
     index_path = html_dir / INDEX_FILENAME
     index_path.write_text(INDEX_HTML, encoding="utf-8")
     logger.info(
-        "Built HTML interface with %d subset(s) at %s", len(subsets), index_path
+        "Built HTML interface with %d subset(s) and %d run report(s) at %s",
+        len(subsets),
+        len(runs),
+        index_path,
     )
     return index_path
 

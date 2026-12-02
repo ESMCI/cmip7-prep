@@ -27,7 +27,12 @@ from validate_cmor_output import (
     select_produced_files,
     summarize_dimension_inventory,
 )
-from build_validation_html import build_site_data, collect_reports
+from build_validation_html import (
+    build_site_data,
+    collect_reports,
+    collect_run_reports,
+    problem_counts,
+)
 
 
 def test_resolve_cmip_root_accepts_parent(tmp_path):
@@ -414,6 +419,69 @@ def test_validation_site_data_carries_realm_ownership_categories():
     assert mapped_variable["mapping_owner"] == ["aerosol"]
     assert mapped_variable["found_in_output"] is True
     assert mapped_variable["output_files"] == ["abs550bc.nc"]
+
+
+def test_run_reports_are_collected_earliest_period_first(tmp_path):
+    """Years 51-100 follow years 1-50, which sorting by file name would not give."""
+    for period in ("101-150", "1-50", "51-100"):
+        (tmp_path / f"run_report_{period}.json").write_text(
+            json.dumps({"period": period, "steps": [{"key": "cmor-atmos-mon"}]})
+        )
+    (tmp_path / "run_report_151-200.json").write_text("not json")
+
+    runs = collect_run_reports(tmp_path)
+
+    assert [run["period"] for run in runs] == ["1-50", "51-100", "101-150"]
+
+
+def test_each_missing_variable_is_counted_under_one_cause():
+    """A variable CMOR failed on is a CMOR error, not also a missing variable."""
+    report = {
+        "variables_with_log_errors": ["a"],
+        "expected_but_not_produced": ["a", "b", "c", "d", "e"],
+        "missing_variable_diagnosis": [
+            {"variable": "a", "include_patterns": ["h0"], "fields_absent": ["A"]},
+            {"variable": "b", "include_patterns": ["h0"], "fields_absent": ["B"]},
+            {
+                "variable": "c",
+                "include_patterns": ["h0"],
+                "fields_absent": [],
+                "fields_in_other_history_files": ["C"],
+            },
+            {
+                "variable": "d",
+                "include_patterns": ["h0"],
+                "fields_absent": [],
+                "source_model_vars": ["D"],
+            },
+            {"variable": "e", "include_patterns": []},
+        ],
+        "mapped_elsewhere": [{"variable": "f", "found_in_output": False}],
+    }
+
+    assert problem_counts(report) == {
+        "cmor_error": 1,
+        "field_absent": 1,
+        "other_stream": 1,
+        "step_log": 1,
+        "no_stream": 1,
+        "absent_from_other_realm": 1,
+    }
+
+
+def test_a_subset_without_problems_has_no_counts():
+    """The Run view then says the subset has no problems."""
+    assert not problem_counts(
+        {"expected_variables": ["a"], "produced_variables": ["a"]}
+    )
+
+
+def test_validation_site_data_carries_the_run_reports():
+    """The Run view of the page is drawn from them."""
+    run = {"period": "1-50", "steps": [{"key": "cmor-atmos-mon", "seconds": 12.0}]}
+
+    assert build_site_data([], [run])["runs"] == [run]
+    assert build_site_data([])["runs"] == []
 
 
 class _StubMapping:  # pylint: disable=too-few-public-methods

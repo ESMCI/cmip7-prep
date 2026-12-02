@@ -69,6 +69,8 @@ class Step:
 
     ``key`` identifies the step in the final report; ``realm`` and ``frequency``
     are carried so a failure can be attributed without parsing the command.
+    ``workers`` is the number of worker processes the command starts, or None
+    for a step that runs in one process.
     """
 
     key: str
@@ -77,6 +79,7 @@ class Step:
     command: list[str]
     frequency: str | None = None
     log_name: str = ""
+    workers: int | None = None
 
     def __post_init__(self) -> None:
         if not self.log_name:
@@ -450,7 +453,11 @@ def _timeseries_step(
     if overwrite:
         command.append("--overwrite_timeseries")
     return Step(
-        key=f"timeseries-{realm}", stage="timeseries", realm=realm, command=command
+        key=f"timeseries-{realm}",
+        stage="timeseries",
+        realm=realm,
+        command=command,
+        workers=workers,
     )
 
 
@@ -556,6 +563,7 @@ def _cmor_step(
         realm=realm,
         frequency=frequency,
         command=command,
+        workers=workers,
     )
 
 
