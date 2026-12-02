@@ -29,7 +29,7 @@ from validate_cmor_output import (
     select_produced_files,
     summarize_dimension_inventory,
 )
-from build_validation_html import build_site_data, collect_reports
+from build_validation_html import INDEX_HTML, build_site_data, collect_reports
 
 
 def test_resolve_cmip_root_accepts_parent(tmp_path):
@@ -444,6 +444,51 @@ def test_validation_site_data_carries_realm_ownership_categories():
     assert mapped_variable["mapping_owner"] == ["aerosol"]
     assert mapped_variable["found_in_output"] is True
     assert mapped_variable["output_files"] == ["abs550bc.nc"]
+
+
+def test_html_renders_unmapped_section_once():
+    """The overview must not duplicate the unmapped-variable issue list."""
+    assert INDEX_HTML.count("No mapping exists for variable (") == 1
+    assert INDEX_HTML.count("Mapped to another realm (") == 1
+
+
+def test_markdown_renders_unmapped_section_once(tmp_path):
+    """Markdown summaries contain each mapping category only once."""
+    report = {
+        "scope": {
+            "model": "noresm",
+            "source_id": "NorESM3-LM",
+            "realm": "atmos",
+            "experiment": "historical",
+            "frequency": "mon",
+        },
+        "counts": {
+            "expected_variables": 1,
+            "produced_variables": 0,
+            "variables_with_log_errors": 0,
+            "missing_variables": 0,
+            "missing_with_absent_source_fields": 0,
+            "mapped_elsewhere": 0,
+            "mapped_elsewhere_missing": 0,
+            "unmapped_requested_variables": 1,
+            "redundant_files": 0,
+        },
+        "variables_with_log_errors": [],
+        "expected_but_not_produced": [],
+        "missing_variable_diagnosis": [],
+        "requires_diag_pack": [],
+        "mapped_elsewhere": [],
+        "unmapped_requested_variables": ["unmapped_var"],
+        "redundant_files": [],
+        "dimension_inventory": [],
+    }
+    output_path = tmp_path / "summary.md"
+
+    validate_cmor_output.write_markdown_summary(report, output_path)
+    text = output_path.read_text(encoding="utf-8")
+
+    assert text.count("## No Mapping Exists For Variable") == 1
+    assert text.count("## Variables Mapped to Another Realm") == 1
 
 
 def test_validation_site_data_carries_diag_pack_requirements():
