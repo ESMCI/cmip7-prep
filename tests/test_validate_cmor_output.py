@@ -595,6 +595,57 @@ def test_build_report_excludes_diag_pack_variables_from_missing(tmp_path):
     assert report["counts"]["requires_aerocom"] == 1
 
 
+def test_build_report_keeps_diag_pack_log_errors_as_errors(tmp_path):
+    """A CMOR failure is actionable even when its source is optional."""
+    variable = "od550aer_tavg-u-hxy-u"
+    report = validate_cmor_output.build_report(
+        args=SimpleNamespace(
+            model="noresm",
+            source_id="NorESM3-LM",
+            realm="aerosol",
+            experiment="piControl",
+            frequency="mon",
+            ensemble_member=None,
+            root_output_path=str(tmp_path),
+            cam_diag_pack=[],
+        ),
+        yaml_path=tmp_path / "mapping.yaml",
+        expected_variables=[variable],
+        log_records={
+            variable: [
+                validate_cmor_output.LogRecord(
+                    variable=variable,
+                    path="cmor.log",
+                    has_error=True,
+                    has_success_marker=False,
+                    error_lines=["Error: CMOR failed"],
+                )
+            ]
+        },
+        produced_files={},
+        dimension_inventory=[],
+        inspection_errors=[],
+        plot_outputs={"timeseries": {}, "maps": {}, "zonal": {}},
+        variable_provenance={},
+        mapped_elsewhere=[],
+        unmapped_requested_variables=[],
+        missing_variable_diagnosis=[],
+        requires_diag_pack=[
+            {
+                "variable": variable,
+                "status": "requires_aerocom",
+                "packs": ["aerocom"],
+                "disabled_packs": ["aerocom"],
+                "source_fields": ["DOD550"],
+            }
+        ],
+    )
+
+    assert report["variables_with_log_errors"] == [variable]
+    assert report["expected_but_not_produced"] == [variable]
+    assert report["requires_diag_pack"] == []
+
+
 def test_resolve_timeseries_dir_finds_the_directory_beside_the_output_tree(tmp_path):
     """timeseries/<realm> is a sibling of the cmor/ directory."""
     (tmp_path / "timeseries" / "aerosol").mkdir(parents=True)

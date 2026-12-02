@@ -1322,12 +1322,18 @@ def build_report(
 ) -> dict[str, Any]:
     """Build the structured validation report payload."""
     requires_diag_pack = requires_diag_pack or []
-    diag_pack_variables = {item["variable"] for item in requires_diag_pack}
     variables_with_log_errors = sorted(
         variable
         for variable, records in log_records.items()
         if any(record.has_error for record in records)
     )
+    variables_with_log_errors_set = set(variables_with_log_errors)
+    requires_diag_pack = [
+        item
+        for item in requires_diag_pack
+        if item["variable"] not in variables_with_log_errors_set
+    ]
+    diag_pack_variables = {item["variable"] for item in requires_diag_pack}
     produced_variables = sorted(produced_files)
     expected_but_not_produced = sorted(
         set(expected_variables) - set(produced_variables) - diag_pack_variables
@@ -1563,8 +1569,17 @@ def main() -> int:
     variable_provenance = build_variable_provenance(yaml_variables, expected_variables)
 
     all_missing_variables = sorted(expected_variable_set - set(produced_files))
+    variables_with_log_errors = {
+        variable
+        for variable, records in log_records.items()
+        if any(record.has_error for record in records)
+    }
     requires_diag_pack = classify_diag_pack_variables(
-        all_missing_variables,
+        [
+            variable
+            for variable in all_missing_variables
+            if variable not in variables_with_log_errors
+        ],
         selected_mapping,
         args.frequency,
         load_diag_pack_fields(args.model),
