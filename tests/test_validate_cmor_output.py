@@ -446,6 +446,33 @@ def test_validation_site_data_carries_realm_ownership_categories():
     assert mapped_variable["output_files"] == ["abs550bc.nc"]
 
 
+def test_validation_site_data_carries_diag_pack_requirements():
+    """Optional diagnostic output has a distinct non-missing HTML status."""
+    data = build_site_data(
+        [
+            {
+                "subset_id": "noresm_aerosol_piControl_mon",
+                "expected_variables": ["od550aer_tavg-u-hxy-u"],
+                "produced_variables": [],
+                "expected_but_not_produced": [],
+                "requires_diag_pack": [
+                    {
+                        "variable": "od550aer_tavg-u-hxy-u",
+                        "status": "requires_aerocom",
+                        "packs": ["aerocom"],
+                        "source_fields": ["DOD550"],
+                    }
+                ],
+            }
+        ]
+    )
+
+    variable = data["subsets"][0]["variables"][0]
+    assert variable["status"] == "requires_aerocom"
+    assert variable["diagnostic_packs"] == ["aerocom"]
+    assert variable["diagnostic_source_fields"] == ["DOD550"]
+
+
 class _StubMapping:  # pylint: disable=too-few-public-methods
     """A mapping that reports source fields from a dict."""
 
