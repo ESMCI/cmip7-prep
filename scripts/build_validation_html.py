@@ -514,8 +514,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   function renderOverviewTable() {
     var table = el("table");
     var head = el("tr");
-    var NUMERIC = { Expected: true, Produced: true, Errors: true, Missing: true, "AeroCom/COSP": true };
-    ["Subset", "Expected", "Produced", "Errors", "Missing", "AeroCom/COSP", "Status", "Validated"].forEach(function (label) {
+    var NUMERIC = { Expected: true, Produced: true, Errors: true, Missing: true };
+    ["Subset", "Expected", "Produced", "Errors", "Missing", "Status", "Validated"].forEach(function (label) {
       head.appendChild(el("th", NUMERIC[label] ? { "class": "num", text: label } : { text: label }));
     });
     table.appendChild(el("thead", {}, [head]));
@@ -528,7 +528,6 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
       row.appendChild(el("td", { "class": "num", text: counts.produced_variables != null ? counts.produced_variables : "–" }));
       row.appendChild(el("td", { "class": "num", text: counts.variables_with_log_errors != null ? counts.variables_with_log_errors : "–" }));
       row.appendChild(el("td", { "class": "num", text: counts.missing_variables != null ? counts.missing_variables : "–" }));
-      row.appendChild(el("td", { "class": "num", text: counts.requires_diag_pack != null ? counts.requires_diag_pack : "0" }));
       row.appendChild(el("td", {}, [progressBar(counts)]));
       row.appendChild(el("td", { "class": "nowrap", text: subset.generated_at || "–" }));
       body.appendChild(row);

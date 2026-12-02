@@ -452,6 +452,12 @@ def test_html_renders_unmapped_section_once():
     assert INDEX_HTML.count("Mapped to another realm (") == 1
 
 
+def test_html_overview_does_not_have_diag_pack_column():
+    """Optional diagnostics stay visible without taking an overview column."""
+    assert '"Missing", "AeroCom/COSP", "Status"' not in INDEX_HTML
+    assert '"AeroCom/COSP": true' not in INDEX_HTML
+
+
 def test_markdown_renders_unmapped_section_once(tmp_path):
     """Markdown summaries contain each mapping category only once."""
     report = {
