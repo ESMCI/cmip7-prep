@@ -95,6 +95,11 @@ python validate_cmor_output.py \
   --strict --plot-timeseries --plot-maps --html
 ```
 
+The report excludes requested variables listed under the selected realm in
+`data/noresm_expected_no_mapping.yaml` (or `data/cesm_expected_no_mapping.yaml`).
+Use a YAML list of branded variable names for multiple entries. Add
+`--include-expected-unmapped` to report all requested variables without a mapping.
+
 ## Publish the validation reports
 
 The `validation_reports/` directory is self-contained, so it can be copied
