@@ -502,6 +502,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   background: var(--missing-bg);
   cursor: help;
 }
+tr.unused td { color: var(--muted); }
+tr.unused .pnum { color: var(--muted); background: var(--bg); }
 .tip {
   position: fixed;
   z-index: 20;
@@ -940,21 +942,21 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
     if (validated === 0) {
       return el("p", { text: "No validation report matches a step of this run." });
     }
-    if (withProblems === 0) {
-      return el("p", { text: "None of the " + validated + " validated realm and frequency pairs has a problem." });
-    }
+    // Every type is listed, so that a type number means the same in every run.
     var body = el("tbody");
     PROBLEM_KINDS.forEach(function (kind, index) {
-      if (!totals[kind[0]]) { return; }
-      body.appendChild(el("tr", {}, [
+      var count = totals[kind[0]] || 0;
+      body.appendChild(el("tr", count === 0 ? { "class": "unused" } : {}, [
         el("td", {}, [problemType(index + 1, kind[2])]),
         el("td", { text: kind[2].charAt(0).toUpperCase() + kind[2].slice(1) }),
-        numCell(totals[kind[0]])
+        numCell(count)
       ]));
     });
     var table = el("table", {}, [headRow(["Type", "Problem", "In this run"], { "In this run": true }), body]);
     return el("div", {}, [
-      el("p", { text: withProblems + " of " + validated + " validated realm and frequency pairs have problems." }),
+      el("p", { text: withProblems === 0
+        ? "None of the " + validated + " validated realm and frequency pairs has a problem."
+        : withProblems + " of " + validated + " validated realm and frequency pairs have problems." }),
       el("div", { "class": "table-wrap" }, [table]),
       el("p", { "class": "scopeline", text: "The step table gives how many variables or files have each type of problem. The Overview tab lists the variables." })
     ]);
