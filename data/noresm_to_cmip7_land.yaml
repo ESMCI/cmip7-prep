@@ -44,7 +44,7 @@ variables:
 
   cRoot_tavg-u-hxy-lnd: (FATES_VEGC - FATES_VEGC_ABOVEGROUND - FATES_REPROC) * FATES_FRACTION
 
-  cSoilPools_tavg-u-hxy-lnd: '[SOM_ACT_C, SOM_PAS_C, SOM_SLO_C]'
+  cSoilPools_tavg-u-hxy-lnd: concat_pools(SOM_ACT_C, SOM_PAS_C, SOM_SLO_C) / 1000
 
   cSoil_tavg-d100cm-hxy-lnd: TOTSOMC_1m / 1000
 

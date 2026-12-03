@@ -7,6 +7,7 @@ Tests mapping compatibility and normalization logic for CMIP7 variable mapping w
 
 import json
 import tempfile
+from pathlib import Path
 import xarray as xr
 import numpy as np
 import pytest
@@ -231,9 +232,9 @@ def test_dict_style_sources_model_var():
     """
     yaml_str = """
 variables:
-  tas:
+tas:
     sources:
-      - {model_var: TS, scale: 10.0}
+    - {model_var: TS, scale: 10.0}
     table: CMIP7_atmos
 """
     with tempfile.NamedTemporaryFile("w+", suffix=".yaml", delete=True) as tmp:
@@ -899,6 +900,114 @@ def test_global_2d_sum_rejects_a_mismatched_grid(
     area = _area(np.full((3, 5), 1.0), "m2", dims=("nj", "ni"))
     with pytest.raises(ValueError, match="cannot be summed over"):
         _safe_eval("global_2d_sum(TMCO2, area)", {"TMCO2": tmco2, "area": area})
+
+
+def test_select_surface_level_uses_vertical_coordinate_direction():
+    """Near-surface aerosol data comes from the bottom CAM model level."""
+    field = xr.DataArray(
+        np.arange(12.0).reshape(2, 3, 2),
+        dims=("time", "lev", "ncol"),
+        coords={"lev": [100.0, 500.0, 1000.0]},
+        attrs={"units": "kg kg-1"},
+    )
+    field["lev"].attrs["positive"] = "down"
+
+    result = _safe_eval("select_surface_level(field)", {"field": field})
+
+    assert result.dims == ("time", "ncol")
+    np.testing.assert_array_equal(result.values, field.isel(lev=-1).values)
+    assert result.attrs == field.attrs
+
+
+def test_concat_pools_returns_a_single_labelled_data_array():
+    """Model soil pools are stacked on the CMIP soilpools dimension."""
+    active = xr.DataArray(np.ones((2, 4)), dims=("time", "ncol"), name="SOM_ACT_C")
+    passive = active * 2
+    slow = active * 3
+
+    result = _safe_eval(
+        "concat_pools(SOM_ACT_C, SOM_PAS_C, SOM_SLO_C)",
+        {"SOM_ACT_C": active, "SOM_PAS_C": passive, "SOM_SLO_C": slow},
+    )
+
+    assert isinstance(result, xr.DataArray)
+    assert result.dims == ("time", "ncol", "soilpools")
+    assert result["soilpools"].values.tolist() == ["active", "passive", "slow"]
+    np.testing.assert_array_equal(result.values[..., 1], 2.0)
+
+
+def test_reported_failure_mappings_now_realize_complete_arrays():
+    """The three reported mapping failures produce writeable array shapes."""
+    data = Path(__file__).parent.parent / "data"
+
+    atmos = Mapping(data / "noresm_to_cmip7_atmos.yaml")
+    area = xr.DataArray(np.full(4, np.pi), dims=("ncol",), name="area")
+    tmco2 = xr.DataArray(np.ones((2, 4)), dims=("time", "ncol"), name="TMCO2")
+    co2mass = atmos.realize(
+        xr.Dataset({"TMCO2": tmco2, "area": area}),
+        "co2mass_tavg-u-hm-u",
+    )
+    assert co2mass.dims == ("time",)
+    np.testing.assert_allclose(co2mass.values, EARTH_AREA_M2)
+
+    land = Mapping(data / "noresm_to_cmip7_land.yaml")
+    pools = {
+        name: xr.DataArray(
+            np.full((2, 4), value),
+            dims=("time", "ncol"),
+            name=name,
+            attrs={"units": "gC/m^2"},
+        )
+        for name, value in (
+            ("SOM_ACT_C", 1000.0),
+            ("SOM_PAS_C", 2000.0),
+            ("SOM_SLO_C", 3000.0),
+        )
+    }
+    soil_pools = land.realize(xr.Dataset(pools), "cSoilPools_tavg-u-hxy-lnd")
+    assert soil_pools.dims == ("time", "ncol", "soilpools")
+    assert soil_pools["soilpools"].values.tolist() == [
+        "active",
+        "passive",
+        "slow",
+    ]
+    np.testing.assert_array_equal(soil_pools.values[0, 0], [1.0, 2.0, 3.0])
+
+    aerosol = Mapping(data / "noresm_to_cmip7_aerosol.yaml")
+    aerosol_fields = {
+        name: xr.DataArray(
+            np.arange(12.0).reshape(2, 3, 2),
+            dims=("time", "lev", "ncol"),
+            coords={"lev": [100.0, 500.0, 1000.0]},
+            name=name,
+        )
+        for name in (
+            "MMR_AH2O",
+            "mmr_BC",
+            "mmr_DUST",
+            "mmr_OM",
+            "mmr_SULFATE",
+            "SOA_NA",
+            "SOA_A1",
+            "mmr_SALT",
+            "SO2",
+        )
+    }
+    # Every synthetic field shares the same CAM vertical coordinate metadata.
+    for field in aerosol_fields.values():
+        field["lev"].attrs["positive"] = "down"
+
+    for variable in (
+        "mmrbc_tavg-h2m-hxy-u",
+        "mmrdust_tavg-h2m-hxy-u",
+        "mmroa_tavg-h2m-hxy-u",
+        "mmrso4_tavg-h2m-hxy-u",
+        "mmrsoa_tavg-h2m-hxy-u",
+        "mmrss_tavg-h2m-hxy-u",
+        "so2_tavg-h2m-hxy-u",
+    ):
+        realized = aerosol.realize(xr.Dataset(aerosol_fields), variable)
+        assert realized.dims == ("time", "ncol")
 
 
 # ---------------------------------------------------------------------------

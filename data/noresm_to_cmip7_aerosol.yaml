@@ -79,25 +79,25 @@ variables:
 
   mmraerh2o_tavg-al-hxy-u: MMR_AH2O
 
-  mmraerh2o_tavg-h2m-hxy-u: MMR_AH2O
+  mmraerh2o_tavg-h2m-hxy-u: select_surface_level(MMR_AH2O)
 
-  mmraerh2o_tpt-h2m-hs-u: MMR_AH2O
+  mmraerh2o_tpt-h2m-hs-u: select_surface_level(MMR_AH2O)
 
   mmrbc_tavg-al-hxy-u: mmr_BC
 
-  mmrbc_tavg-h2m-hxy-u: mmr_BC
+  mmrbc_tavg-h2m-hxy-u: select_surface_level(mmr_BC)
 
   mmrdust_tavg-al-hxy-u: mmr_DUST
 
-  mmrdust_tavg-h2m-hxy-u: mmr_DUST
+  mmrdust_tavg-h2m-hxy-u: select_surface_level(mmr_DUST)
 
-  mmrdust_tpt-h2m-hs-u: mmr_DUST
+  mmrdust_tpt-h2m-hs-u: select_surface_level(mmr_DUST)
 
   mmroa_tavg-al-hxy-u: mmr_OM
 
-  mmroa_tavg-h2m-hxy-u: mmr_OM
+  mmroa_tavg-h2m-hxy-u: select_surface_level(mmr_OM)
 
-  mmroa_tpt-h2m-hs-u: mmr_OM
+  mmroa_tpt-h2m-hs-u: select_surface_level(mmr_OM)
 
   mmrpm1_tavg-al-hxy-u: MMRPM1
 
@@ -105,17 +105,17 @@ variables:
 
   mmrso4_tavg-al-hxy-u: mmr_SULFATE
 
-  mmrso4_tavg-h2m-hxy-u: mmr_SULFATE
+  mmrso4_tavg-h2m-hxy-u: select_surface_level(mmr_SULFATE)
 
-  mmrso4_tpt-h2m-hs-u: mmr_SULFATE
+  mmrso4_tpt-h2m-hs-u: select_surface_level(mmr_SULFATE)
 
   mmrsoa_tavg-al-hxy-u: SOA_NA+SOA_A1
 
-  mmrsoa_tavg-h2m-hxy-u: SOA_NA+SOA_A1
+  mmrsoa_tavg-h2m-hxy-u: select_surface_level(SOA_NA+SOA_A1)
 
   mmrss_tavg-al-hxy-u: mmr_SALT
 
-  mmrss_tavg-h2m-hxy-u: mmr_SALT
+  mmrss_tavg-h2m-hxy-u: select_surface_level(mmr_SALT)
 
   od443aer_tavg-u-hxy-u: DOD440/DAYFOC
 
@@ -157,9 +157,9 @@ variables:
 
   so2_tavg-al-hxy-u: SO2
 
-  so2_tavg-h2m-hxy-u: SO2
+  so2_tavg-h2m-hxy-u: select_surface_level(SO2)
 
-  so2_tpt-h2m-hs-u: SO2
+  so2_tpt-h2m-hs-u: select_surface_level(SO2)
 
   tatp_tavg-u-hxy-u: TROP_T
 
