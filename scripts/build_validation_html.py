@@ -500,6 +500,18 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   font-weight: 600;
   color: var(--missing);
   background: var(--missing-bg);
+  cursor: help;
+}
+.tip {
+  position: fixed;
+  z-index: 20;
+  max-width: 22rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--panel);
+  background: var(--text);
+  pointer-events: none;
 }
 .pmark { display: inline-block; white-space: nowrap; margin-right: 0.9rem; }
 .bar span.accent { background: var(--accent); }
@@ -793,8 +805,35 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
     return found;
   }
 
+  /* The one tooltip of the page. It is placed against the viewport, so a
+     scrolling table cannot cut it off. */
+  var tip = el("div", { "class": "tip", role: "tooltip", hidden: "" });
+  document.body.appendChild(tip);
+
+  function showTip(target) {
+    tip.textContent = target.getAttribute("data-tip");
+    tip.hidden = false;
+    var box = target.getBoundingClientRect();
+    var left = Math.min(box.left, window.innerWidth - tip.offsetWidth - 8);
+    var top = box.bottom + 6;
+    if (top + tip.offsetHeight > window.innerHeight) { top = box.top - tip.offsetHeight - 6; }
+    tip.style.left = Math.max(8, left) + "px";
+    tip.style.top = top + "px";
+  }
+
+  function hideTip() { tip.hidden = true; }
+  window.addEventListener("scroll", hideTip, true);
+
+  /* A problem type, such as "type2". Pointing at it or tabbing to it says what it is. */
   function problemType(number, title) {
-    return el("span", { "class": "pnum", title: title, text: "type" + number });
+    var label = "type" + number;
+    var node = el("span", { "class": "pnum", tabindex: "0", "data-tip": title,
+      "aria-label": label + ": " + title, text: label });
+    node.addEventListener("mouseenter", function () { showTip(node); });
+    node.addEventListener("focus", function () { showTip(node); });
+    node.addEventListener("mouseleave", hideTip);
+    node.addEventListener("blur", hideTip);
+    return node;
   }
 
   /* One count and type for each problem a subset has, such as "6 of type2". */
@@ -804,7 +843,7 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       var count = counts[kind[0]] || 0;
       if (count === 0) { return; }
       var words = count + " " + (count === 1 ? kind[1] : kind[2]);
-      marks.push(el("span", { "class": "pmark", title: words }, [
+      marks.push(el("span", { "class": "pmark" }, [
         document.createTextNode(count + " of "),
         problemType(index + 1, words)
       ]));
