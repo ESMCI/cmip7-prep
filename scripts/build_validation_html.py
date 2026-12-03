@@ -128,6 +128,9 @@ def build_variable_rows(
     produced = set(report.get("produced_variables", []))
     missing = set(report.get("expected_but_not_produced", []))
     with_errors = set(report.get("variables_with_log_errors", []))
+    diag_requirements = {
+        item["variable"]: item for item in report.get("requires_diag_pack", [])
+    }
     provenance = report.get("variable_provenance", {})
     diagnosis = {
         item["variable"]: item for item in report.get("missing_variable_diagnosis", [])
@@ -170,6 +173,8 @@ def build_variable_rows(
         # written and so is in both sets.  The log error is the useful half.
         if variable in with_errors:
             status = "error"
+        elif variable in diag_requirements:
+            status = diag_requirements[variable]["status"]
         elif variable in missing:
             status = "missing"
         elif zero_dims:
@@ -200,6 +205,12 @@ def build_variable_rows(
                 ),
                 "map_plot": _plot_href(subset_prefix, map_plots.get(variable)),
                 "zonal_plot": _plot_href(subset_prefix, zonal_plots.get(variable)),
+                "diagnostic_packs": diag_requirements.get(variable, {}).get(
+                    "packs", []
+                ),
+                "diagnostic_source_fields": diag_requirements.get(variable, {}).get(
+                    "source_fields", []
+                ),
             }
         )
     for item in report.get("mapped_elsewhere", []):
@@ -280,6 +291,8 @@ INDEX_HTML = """<!DOCTYPE html>
   --error-bg: #ffebe9;
   --missing: #9a6700;
   --missing-bg: #fff8c5;
+  --requires: #57606a;
+  --requires-bg: #eef1f4;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -296,6 +309,8 @@ INDEX_HTML = """<!DOCTYPE html>
     --error-bg: #2d1214;
     --missing: #d29922;
     --missing-bg: #272115;
+    --requires: #b1bac4;
+    --requires-bg: #21262d;
   }
 }
 * { box-sizing: border-box; }
@@ -356,6 +371,7 @@ tr:last-child td { border-bottom: none; }
 .badge.missing { color: var(--missing); background: var(--missing-bg); }
 .badge.empty { color: var(--missing); background: var(--missing-bg); outline: 1px dashed var(--missing); outline-offset: -1px; }
 .badge.neutral { color: var(--muted); background: var(--bg); border: 1px solid var(--border); }
+.badge.requires_aerocom, .badge.requires_cosp { color: var(--requires); background: var(--requires-bg); }
 .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--border); min-width: 120px; }
 /* The status bar claims 120px, which squeezed the last column until the
    ISO timestamp wrapped onto a second line and the row lost its baseline. */
@@ -363,6 +379,7 @@ tr:last-child td { border-bottom: none; }
 .bar span.ok { background: var(--ok); }
 .bar span.error { background: var(--error); }
 .bar span.missing { background: var(--missing); }
+.bar span.requires { background: var(--requires); }
 details.subset { margin-bottom: 0.75rem; }
 details.subset > summary {
   cursor: pointer;
@@ -447,6 +464,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
     ok: "OK",
     error: "Error",
     missing: "Missing",
+    requires_aerocom: "Requires AeroCom",
+    requires_cosp: "Requires COSP",
     empty: "Empty",
     mapped_elsewhere: "Mapped elsewhere"
   };
@@ -478,10 +497,11 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
     var expected = counts.expected_variables || 0;
     var errors = counts.variables_with_log_errors || 0;
     var missing = counts.missing_variables || 0;
-    var ok = Math.max(expected - errors - missing, 0);
-    var total = Math.max(expected, ok + errors + missing, 1);
-    var bar = el("div", { "class": "bar", title: ok + " ok / " + errors + " errors / " + missing + " missing" });
-    [["ok", ok], ["error", errors], ["missing", missing]].forEach(function (part) {
+    var requires = counts.requires_diag_pack || 0;
+    var ok = Math.max(expected - errors - missing - requires, 0);
+    var total = Math.max(expected, ok + errors + missing + requires, 1);
+    var bar = el("div", { "class": "bar", title: ok + " ok / " + errors + " errors / " + missing + " missing / " + requires + " require AeroCom/COSP" });
+    [["ok", ok], ["error", errors], ["missing", missing], ["requires", requires]].forEach(function (part) {
       if (part[1] > 0) {
         var span = el("span", { "class": part[0] });
         span.style.width = (100 * part[1] / total) + "%";
@@ -494,8 +514,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
   function renderOverviewTable() {
     var table = el("table");
     var head = el("tr");
-    var NUMERIC = { Expected: true, Produced: true, Errors: true, Missing: true };
-    ["Subset", "Expected", "Produced", "Errors", "Missing", "Status", "Validated"].forEach(function (label) {
+    var NUMERIC = { Expected: true, Produced: true, Errors: true, Missing: true, "AeroCom/COSP": true };
+    ["Subset", "Expected", "Produced", "Errors", "Missing", "AeroCom/COSP", "Status", "Validated"].forEach(function (label) {
       head.appendChild(el("th", NUMERIC[label] ? { "class": "num", text: label } : { text: label }));
     });
     table.appendChild(el("thead", {}, [head]));
@@ -508,6 +528,7 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
       row.appendChild(el("td", { "class": "num", text: counts.produced_variables != null ? counts.produced_variables : "–" }));
       row.appendChild(el("td", { "class": "num", text: counts.variables_with_log_errors != null ? counts.variables_with_log_errors : "–" }));
       row.appendChild(el("td", { "class": "num", text: counts.missing_variables != null ? counts.missing_variables : "–" }));
+      row.appendChild(el("td", { "class": "num", text: counts.requires_diag_pack != null ? counts.requires_diag_pack : "0" }));
       row.appendChild(el("td", {}, [progressBar(counts)]));
       row.appendChild(el("td", { "class": "nowrap", text: subset.generated_at || "–" }));
       body.appendChild(row);
@@ -537,6 +558,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
       var scope = subset.scope || {};
       var errors = subset.variables.filter(function (v) { return v.status === "error"; });
       var missing = subset.variables.filter(function (v) { return v.status === "missing"; });
+      var requiresAerocom = subset.variables.filter(function (v) { return v.status === "requires_aerocom"; });
+      var requiresCosp = subset.variables.filter(function (v) { return v.status === "requires_cosp"; });
       var empty = subset.variables.filter(function (v) { return v.status === "empty"; });
       var elsewhere = subset.mapped_elsewhere || [];
       var unmapped = subset.unmapped_requested_variables || [];
@@ -563,6 +586,15 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
           if (v.missing_reason) {
             entry.appendChild(el("span", { "class": "reason", text: v.missing_reason }));
           }
+          return entry;
+        })));
+      }
+      if (requiresAerocom.length > 0 || requiresCosp.length > 0) {
+        var requirements = requiresAerocom.concat(requiresCosp);
+        body.appendChild(el("h3", { text: "Requires AeroCom / COSP output (" + requirements.length + ")" }));
+        body.appendChild(el("ul", { "class": "issue-list" }, requirements.map(function (v) {
+          var entry = el("li", {}, [el("span", { "class": "mono", text: v.name })]);
+          entry.appendChild(el("span", { "class": "reason", text: "Requires: " + v.diagnostic_packs.join(", ") + "; not counted as missing" }));
           return entry;
         })));
       }
@@ -615,6 +647,9 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
       }
 
       var summaryText = subsetLabel(subset) + " — " + errors.length + " errors, " + missing.length + " missing";
+      if (requiresAerocom.length > 0 || requiresCosp.length > 0) {
+        summaryText += ", " + (requiresAerocom.length + requiresCosp.length) + " require AeroCom/COSP";
+      }
       if (empty.length > 0) { summaryText += ", " + empty.length + " empty"; }
       if (elsewhere.length > 0) { summaryText += ", " + elsewhere.length + " mapped elsewhere"; }
       if (unmapped.length > 0) { summaryText += ", " + unmapped.length + " unmapped"; }
@@ -660,6 +695,8 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
       ["ok", "OK"],
       ["error", "Error"],
       ["missing", "Missing"],
+      ["requires_aerocom", "Requires AeroCom"],
+      ["requires_cosp", "Requires COSP"],
       ["empty", "Empty"],
       ["mapped_elsewhere", "Mapped elsewhere"]
     ].forEach(function (pair) {
@@ -732,6 +769,9 @@ code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
       );
     } else {
       card.appendChild(el("div", { "class": "prov", text: provenanceText(variable.provenance) }));
+      if ((variable.diagnostic_packs || []).length > 0) {
+        card.appendChild(el("div", { "class": "prov", text: "Requires optional diagnostic output: " + variable.diagnostic_packs.join(", ") + ((variable.diagnostic_source_fields || []).length > 0 ? " (" + variable.diagnostic_source_fields.join(", ") + ")" : "") }));
+      }
       if (variable.missing_reason) {
         card.appendChild(el("div", { "class": "errbox" }, [
           el("div", { text: variable.missing_reason })

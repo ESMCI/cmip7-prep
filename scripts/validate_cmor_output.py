@@ -175,6 +175,17 @@ def parse_args() -> argparse.Namespace:
         help="Optional custom YAML mapping file",
     )
     parser.add_argument(
+        "--cam-diag-pack",
+        nargs="+",
+        choices=["aerocom", "cosp"],
+        default=[],
+        help=(
+            "CAM diagnostic packages enabled in the simulation. Missing "
+            "NorESM variables that require an enabled package are reported as "
+            "normal missing variables; otherwise they require AeroCom/COSP."
+        ),
+    )
+    parser.add_argument(
         "--timeseries-dir",
         default=None,
         help=(
@@ -342,6 +353,56 @@ def load_yaml_variables(yaml_path: Path) -> dict[str, dict[str, Any]]:
             f"Unsupported YAML structure in {yaml_path}: expected top-level variables dict"
         )
     return variables
+
+
+def load_diag_pack_fields(model: str) -> dict[str, set[str]]:
+    """Load optional CAM diagnostic-package fields for a model."""
+    if model != "noresm":
+        return {}
+    with packaged_mapping_resource("noresm_aerocom_cosp.yaml") as resource_path:
+        with open(resource_path, encoding="utf-8") as handle:
+            payload = yaml.safe_load(handle) or {}
+    return {
+        package: set(payload.get(f"{package}_variables", []))
+        for package in ("aerocom", "cosp")
+    }
+
+
+def classify_diag_pack_variables(
+    missing_variables: list[str],
+    mapping: Mapping,
+    frequency: str,
+    pack_fields: dict[str, set[str]],
+    enabled_packs: set[str],
+) -> list[dict[str, Any]]:
+    """Identify missing variables supplied by disabled CAM diagnostic packs."""
+    classified = []
+    for variable in missing_variables:
+        source_fields = mapping.timeseries_source_vars(variable, frequency)
+        packs = [
+            package
+            for package in ("aerocom", "cosp")
+            if set(source_fields) & pack_fields.get(package, set())
+        ]
+        disabled_packs = [package for package in packs if package not in enabled_packs]
+        if not disabled_packs:
+            continue
+        classified.append(
+            {
+                "variable": variable,
+                "status": f"requires_{disabled_packs[0]}",
+                "packs": packs,
+                "disabled_packs": disabled_packs,
+                "source_fields": [
+                    field
+                    for field in source_fields
+                    if any(
+                        field in pack_fields.get(package, set()) for package in packs
+                    )
+                ],
+            }
+        )
+    return classified
 
 
 def get_requested_variables(
@@ -856,6 +917,8 @@ def write_markdown_summary(report: dict[str, Any], output_path: Path) -> None:
         f"- Variables with log errors: {report['counts']['variables_with_log_errors']}",
         f"- Mapping exists but variable not written: "
         f"{report['counts']['missing_variables']}",
+        f"- Requires AeroCom / COSP output: "
+        f"{report['counts'].get('requires_diag_pack', 0)}",
         f"- Of those, variables whose source field the model did not write: "
         f"{report['counts'].get('missing_with_absent_source_fields', 0)}",
         f"- Mapped to another realm: {report['counts']['mapped_elsewhere']}",
@@ -878,6 +941,11 @@ def write_markdown_summary(report: dict[str, Any], output_path: Path) -> None:
     for variable in report["expected_but_not_produced"]:
         reason = missing_reasons.get(variable)
         lines.append(f"- {variable}" + (f" — {reason}" if reason else ""))
+    lines.extend(["", "## Requires AeroCom / COSP Output", ""])
+    for item in report.get("requires_diag_pack", []):
+        lines.append(
+            f"- {item['variable']} — requires {', '.join(item['packs'])}"
+        )
     lines.extend(["", "## Variables Mapped to Another Realm", ""])
     for item in report["mapped_elsewhere"]:
         status = "found in shared output" if item["found_in_output"] else "not found"
@@ -1250,16 +1318,25 @@ def build_report(
     mapped_elsewhere: list[dict[str, Any]],
     unmapped_requested_variables: list[str],
     missing_variable_diagnosis: list[dict[str, Any]],
+    requires_diag_pack: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build the structured validation report payload."""
+    requires_diag_pack = requires_diag_pack or []
     variables_with_log_errors = sorted(
         variable
         for variable, records in log_records.items()
         if any(record.has_error for record in records)
     )
+    variables_with_log_errors_set = set(variables_with_log_errors)
+    requires_diag_pack = [
+        item
+        for item in requires_diag_pack
+        if item["variable"] not in variables_with_log_errors_set
+    ]
+    diag_pack_variables = {item["variable"] for item in requires_diag_pack}
     produced_variables = sorted(produced_files)
     expected_but_not_produced = sorted(
-        set(expected_variables) - set(produced_variables)
+        set(expected_variables) - set(produced_variables) - diag_pack_variables
     )
     flattened_log_records = [
         asdict(record) for records in log_records.values() for record in records
@@ -1289,6 +1366,7 @@ def build_report(
             "source_id": args.source_id,
             "root_output_path": str(Path(args.root_output_path).expanduser().resolve()),
             "yaml_path": str(yaml_path),
+            "cam_diag_packs": list(getattr(args, "cam_diag_pack", [])),
         },
         "counts": {
             "expected_variables": len(expected_variables),
@@ -1297,6 +1375,14 @@ def build_report(
             "missing_variables": len(expected_but_not_produced),
             "missing_with_absent_source_fields": sum(
                 bool(item["fields_absent"]) for item in missing_variable_diagnosis
+            ),
+            "requires_diag_pack": len(requires_diag_pack),
+            "requires_aerocom": sum(
+                item["status"] == "requires_aerocom"
+                for item in requires_diag_pack
+            ),
+            "requires_cosp": sum(
+                item["status"] == "requires_cosp" for item in requires_diag_pack
             ),
             "inspection_errors": len(inspection_errors),
             "mapped_elsewhere": len(mapped_elsewhere),
@@ -1310,6 +1396,7 @@ def build_report(
         "variables_with_log_errors": variables_with_log_errors,
         "expected_but_not_produced": expected_but_not_produced,
         "missing_variable_diagnosis": missing_variable_diagnosis,
+        "requires_diag_pack": requires_diag_pack,
         "mapped_elsewhere": mapped_elsewhere,
         "unmapped_requested_variables": unmapped_requested_variables,
         "produced_variables": produced_variables,
@@ -1328,7 +1415,9 @@ def print_summary(report: dict[str, Any]) -> None:
         f"Validated {report['counts']['expected_variables']} expected variables; "
         f"found {report['counts']['produced_variables']} produced, "
         f"{report['counts']['variables_with_log_errors']} with log errors, "
-        f"{report['counts']['missing_variables']} missing."
+        f"{report['counts']['missing_variables']} missing, "
+        f"{report['counts'].get('requires_diag_pack', 0)} requiring "
+        f"AeroCom/COSP."
     )
     print(
         f"Mapped to another realm: {report['counts']['mapped_elsewhere']}; "
@@ -1350,6 +1439,10 @@ def print_summary(report: dict[str, Any]) -> None:
             print(f"  - {variable}")
             if variable in reasons:
                 print(f"    {reasons[variable]}")
+    if report.get("requires_diag_pack"):
+        print("Requires disabled AeroCom/COSP diagnostic output:")
+        for item in report["requires_diag_pack"]:
+            print(f"  - {item['variable']}: {', '.join(item['packs'])}")
     if report["redundant_files"]:
         print(
             "Files whose period another file of the same variable also covers, "
@@ -1369,6 +1462,13 @@ def main() -> int:
         level=getattr(logging, args.log_level),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
+    enabled_diag_packs = set(args.cam_diag_pack)
+    if enabled_diag_packs and args.model != "noresm":
+        logger.warning(
+            "--cam-diag-pack has no effect for model %s; diagnostic-package "
+            "classification currently applies only to NorESM.",
+            args.model,
+        )
 
     cmip_root = resolve_cmip_root(args.root_output_path)
     logs_dir = resolve_logs_dir(args.root_output_path, cmip_root)
@@ -1468,7 +1568,27 @@ def main() -> int:
 
     variable_provenance = build_variable_provenance(yaml_variables, expected_variables)
 
-    missing_variables = sorted(expected_variable_set - set(produced_files))
+    all_missing_variables = sorted(expected_variable_set - set(produced_files))
+    variables_with_log_errors = {
+        variable
+        for variable, records in log_records.items()
+        if any(record.has_error for record in records)
+    }
+    requires_diag_pack = classify_diag_pack_variables(
+        [
+            variable
+            for variable in all_missing_variables
+            if variable not in variables_with_log_errors
+        ],
+        selected_mapping,
+        args.frequency,
+        load_diag_pack_fields(args.model),
+        enabled_diag_packs,
+    )
+    diag_pack_variables = {
+        item["variable"] for item in requires_diag_pack
+    }
+    missing_variables = sorted(set(all_missing_variables) - diag_pack_variables)
     timeseries_dir = resolve_timeseries_dir(
         args.root_output_path, args.realm, args.timeseries_dir
     )
@@ -1504,6 +1624,7 @@ def main() -> int:
         mapped_elsewhere,
         unmapped_requested_variables,
         missing_variable_diagnosis,
+        requires_diag_pack,
     )
 
     write_json_report(report, report_dir / "validation_summary.json")
@@ -1526,6 +1647,10 @@ def main() -> int:
         report_dir / "missing_variables.csv",
     )
     write_csv_rows(report["mapped_elsewhere"], report_dir / "mapped_elsewhere.csv")
+    write_csv_rows(
+        report["requires_diag_pack"],
+        report_dir / "requires_diag_pack.csv",
+    )
     write_csv_rows(
         [{"variable": variable} for variable in report["unmapped_requested_variables"]],
         report_dir / "unmapped_variables.csv",

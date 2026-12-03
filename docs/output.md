@@ -55,6 +55,7 @@ covers them all.
 | `validation_summary.md` | the counts, and the variables behind each count |
 | `validation_summary.json` | the same content, for a machine to read |
 | `missing_variables.csv` | the variables the data request asked for that were not produced |
+| `requires_diag_pack.csv` | missing NorESM variables that require disabled AeroCom or COSP output |
 | `log_records.csv` | one row per CMOR log, with its error lines |
 | `dimension_inventory.csv` | the dimensions and sizes each produced variable came out with |
 | `redundant_files.csv` | files whose period another file already covers |
@@ -193,8 +194,10 @@ The four labels mean different things, and only one of them needs chasing:
 
 `reported problems`
 : Validation ran and found something to report. That is its job: under
-  `--strict` it reports whenever a requested variable is missing. Read the
-  report rather than rerunning the step.
+  `--strict` it reports whenever an unexpected requested variable is missing.
+  Missing NorESM variables supplied by the optional AeroCom or COSP diagnostic
+  packages are reported separately by default and do not count as failures.
+  Read the report rather than rerunning the step.
 
 `FAILED (n)`
 : Something went wrong. This is the only label worth chasing, and the table
@@ -212,9 +215,23 @@ Start with the plain-text summary:
 cat <outdir>/cmor/validation_reports/noresm_seaIce_piControl_mon/validation_summary.md
 ```
 
-It gives four counts — expected, produced, with log errors, missing — and then
-lists the variables behind each. `missing_variables.csv` is the list on its own,
-one per line, which is usually the number worth attention.
+It gives the expected, produced, log-error and missing counts, plus a separate
+AeroCom/COSP count. Variables in `requires_diag_pack.csv` would require
+optional diagnostic output that was not enabled for the simulation; they are
+not counted in the missing total or treated as a `--strict` failure.
+
+When a reference case did enable one or both diagnostic packages, pass the
+same choice to validation:
+
+```bash
+--cam-diag-pack aerocom cosp
+```
+
+Missing variables supplied by an enabled package then return to the ordinary
+missing category, so a workflow failure cannot be mistaken for an optional
+diagnostic that was never requested. `missing_variables.csv` is still the
+ordinary missing-variable list on its own, and is usually the number worth
+attention.
 
 For the browsable version, open
 `<outdir>/cmor/validation_reports/index.html` in a browser. It needs no web

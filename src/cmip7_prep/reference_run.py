@@ -206,6 +206,7 @@ def build_plan(
     plots: bool = False,
     html: bool = False,
     max_plots: int | None = None,
+    cam_diag_packs: Sequence[str] = (),
     scripts_dir: os.PathLike | str = "scripts",
 ) -> Plan:
     """Return the full plan for one reference-case run.
@@ -355,6 +356,7 @@ def build_plan(
                     plots=False,
                     html=html,
                     max_plots=max_plots,
+                    cam_diag_packs=cam_diag_packs,
                     source_id=source_id_for_resolution(model, model_res),
                 )
             )
@@ -394,6 +396,7 @@ def build_plan(
                         plots=plots,
                         html=html,
                         max_plots=max_plots,
+                        cam_diag_packs=cam_diag_packs,
                     )
                 )
 
@@ -572,6 +575,7 @@ def _validate_step(
     plots=False,
     html=False,
     max_plots=None,
+    cam_diag_packs=(),
 ) -> Step:
     """Return the validate_cmor_output.py step for one realm and frequency."""
     command = [
@@ -599,6 +603,8 @@ def _validate_step(
         command += ["--plot-timeseries", "--plot-maps"]
     if max_plots is not None:
         command += ["--max-plots", str(max_plots)]
+    if cam_diag_packs:
+        command += ["--cam-diag-pack", *cam_diag_packs]
     if html:
         command.append("--html")
     return Step(

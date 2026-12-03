@@ -208,6 +208,17 @@ def parse_arguments():
         metavar="N",
         help="Plot at most N variables per plot type (default: no limit)",
     )
+    reporting.add_argument(
+        "--cam-diag-pack",
+        nargs="+",
+        choices=["aerocom", "cosp"],
+        default=[],
+        help=(
+            "CAM diagnostic packages enabled in the simulation. Validation "
+            "then treats missing outputs from the named packages as normal "
+            "missing variables."
+        ),
+    )
 
     behaviour = parser.add_argument_group("how to run")
     behaviour.add_argument(
@@ -608,6 +619,7 @@ def main():
             plots=args.plots,
             html=args.html,
             max_plots=args.max_plots,
+            cam_diag_packs=args.cam_diag_pack,
             variant_label=args.variant_label,
             tables_root=args.tables_root,
             scripts_dir=_LOCAL_PATH,

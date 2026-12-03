@@ -18,8 +18,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 import validate_cmor_output
 from validate_cmor_output import (
+    classify_diag_pack_variables,
     collect_log_records,
     diagnose_missing_variables,
+    load_diag_pack_fields,
     parse_log_variable,
     resolve_cmip_root,
     resolve_timeseries_dir,
@@ -92,6 +94,34 @@ def test_parse_args_rejects_source_id_from_another_model(monkeypatch, tmp_path):
 
     with pytest.raises(SystemExit, match="2"):
         validate_cmor_output.parse_args()
+
+
+def test_parse_args_accepts_multiple_cam_diag_packs(monkeypatch, tmp_path):
+    """The enabled CAM diagnostic packages are parsed as a list."""
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "validate_cmor_output.py",
+            "--model",
+            "noresm",
+            "--source-id",
+            "NorESM3-LM",
+            "--realm",
+            "aerosol",
+            "--frequency",
+            "mon",
+            "--root-output-path",
+            str(tmp_path),
+            "--cam-diag-pack",
+            "cosp",
+            "aerocom",
+        ],
+    )
+
+    args = validate_cmor_output.parse_args()
+
+    assert args.cam_diag_pack == ["cosp", "aerocom"]
 
 
 def test_parse_log_variable_extracts_variable_name():
@@ -416,6 +446,33 @@ def test_validation_site_data_carries_realm_ownership_categories():
     assert mapped_variable["output_files"] == ["abs550bc.nc"]
 
 
+def test_validation_site_data_carries_diag_pack_requirements():
+    """Optional diagnostic output has a distinct non-missing HTML status."""
+    data = build_site_data(
+        [
+            {
+                "subset_id": "noresm_aerosol_piControl_mon",
+                "expected_variables": ["od550aer_tavg-u-hxy-u"],
+                "produced_variables": [],
+                "expected_but_not_produced": [],
+                "requires_diag_pack": [
+                    {
+                        "variable": "od550aer_tavg-u-hxy-u",
+                        "status": "requires_aerocom",
+                        "packs": ["aerocom"],
+                        "source_fields": ["DOD550"],
+                    }
+                ],
+            }
+        ]
+    )
+
+    variable = data["subsets"][0]["variables"][0]
+    assert variable["status"] == "requires_aerocom"
+    assert variable["diagnostic_packs"] == ["aerocom"]
+    assert variable["diagnostic_source_fields"] == ["DOD550"]
+
+
 class _StubMapping:  # pylint: disable=too-few-public-methods
     """A mapping that reports source fields from a dict."""
 
@@ -425,6 +482,168 @@ class _StubMapping:  # pylint: disable=too-few-public-methods
     def timeseries_source_vars(self, cmip_name, _freq=None):
         """Return the time-varying source fields for one variable."""
         return list(self._fields.get(cmip_name, []))
+
+
+def test_load_diag_pack_fields_is_noresm_specific():
+    """Only NorESM gets the optional diagnostic-package classification."""
+    assert load_diag_pack_fields("cesm") == {}
+    fields = load_diag_pack_fields("noresm")
+    assert "DOD550" in fields["aerocom"]
+    assert "CLDTOT_ISCCP" in fields["cosp"]
+
+
+def test_classify_diag_pack_variables_defaults_to_requires_status():
+    """A missing field from a disabled package is not a normal missing."""
+    mapping = _StubMapping(
+        {
+            "aero": ["DOD550"],
+            "cosp": ["CLDTOT_ISCCP"],
+            "ordinary": ["TREFHT"],
+        }
+    )
+    pack_fields = {
+        "aerocom": {"DOD550"},
+        "cosp": {"CLDTOT_ISCCP"},
+    }
+
+    classified = classify_diag_pack_variables(
+        ["aero", "cosp", "ordinary"], mapping, "mon", pack_fields, set()
+    )
+
+    assert [(item["variable"], item["status"]) for item in classified] == [
+        ("aero", "requires_aerocom"),
+        ("cosp", "requires_cosp"),
+    ]
+
+
+def test_classify_diag_pack_variables_restores_enabled_packages_to_missing():
+    """Enabled packages use ordinary missing-variable validation."""
+    mapping = _StubMapping(
+        {
+            "aero": ["DOD550"],
+            "cosp": ["CLDTOT_ISCCP"],
+            "both": ["DOD550", "CLDTOT_ISCCP"],
+        }
+    )
+    pack_fields = {
+        "aerocom": {"DOD550"},
+        "cosp": {"CLDTOT_ISCCP"},
+    }
+
+    classified = classify_diag_pack_variables(
+        ["aero", "cosp", "both"],
+        mapping,
+        "mon",
+        pack_fields,
+        {"aerocom", "cosp"},
+    )
+    assert classified == []
+
+    partially_disabled = classify_diag_pack_variables(
+        ["both"], mapping, "mon", pack_fields, {"aerocom"}
+    )
+    assert partially_disabled == [
+        {
+            "variable": "both",
+            "status": "requires_cosp",
+            "packs": ["aerocom", "cosp"],
+            "disabled_packs": ["cosp"],
+            "source_fields": ["DOD550", "CLDTOT_ISCCP"],
+        }
+    ]
+
+
+def test_build_report_excludes_diag_pack_variables_from_missing(tmp_path):
+    """Diagnostic-pack requirements neither count nor read as missing."""
+    requires_diag_pack = [
+        {
+            "variable": "od550aer_tavg-u-hxy-u",
+            "status": "requires_aerocom",
+            "packs": ["aerocom"],
+            "disabled_packs": ["aerocom"],
+            "source_fields": ["DOD550"],
+        }
+    ]
+    report = validate_cmor_output.build_report(
+        args=SimpleNamespace(
+            model="noresm",
+            source_id="NorESM3-LM",
+            realm="aerosol",
+            experiment="piControl",
+            frequency="mon",
+            ensemble_member=None,
+            root_output_path=str(tmp_path),
+            cam_diag_pack=[],
+        ),
+        yaml_path=tmp_path / "mapping.yaml",
+        expected_variables=["tas_hxy", "od550aer_tavg-u-hxy-u"],
+        log_records={},
+        produced_files={},
+        dimension_inventory=[],
+        inspection_errors=[],
+        plot_outputs={"timeseries": {}, "maps": {}, "zonal": {}},
+        variable_provenance={},
+        mapped_elsewhere=[],
+        unmapped_requested_variables=[],
+        missing_variable_diagnosis=[],
+        requires_diag_pack=requires_diag_pack,
+    )
+
+    assert report["expected_but_not_produced"] == ["tas_hxy"]
+    assert report["counts"]["missing_variables"] == 1
+    assert report["counts"]["requires_diag_pack"] == 1
+    assert report["counts"]["requires_aerocom"] == 1
+
+
+def test_build_report_keeps_diag_pack_log_errors_as_errors(tmp_path):
+    """A CMOR failure is actionable even when its source is optional."""
+    variable = "od550aer_tavg-u-hxy-u"
+    report = validate_cmor_output.build_report(
+        args=SimpleNamespace(
+            model="noresm",
+            source_id="NorESM3-LM",
+            realm="aerosol",
+            experiment="piControl",
+            frequency="mon",
+            ensemble_member=None,
+            root_output_path=str(tmp_path),
+            cam_diag_pack=[],
+        ),
+        yaml_path=tmp_path / "mapping.yaml",
+        expected_variables=[variable],
+        log_records={
+            variable: [
+                validate_cmor_output.LogRecord(
+                    variable=variable,
+                    path="cmor.log",
+                    has_error=True,
+                    has_success_marker=False,
+                    error_lines=["Error: CMOR failed"],
+                )
+            ]
+        },
+        produced_files={},
+        dimension_inventory=[],
+        inspection_errors=[],
+        plot_outputs={"timeseries": {}, "maps": {}, "zonal": {}},
+        variable_provenance={},
+        mapped_elsewhere=[],
+        unmapped_requested_variables=[],
+        missing_variable_diagnosis=[],
+        requires_diag_pack=[
+            {
+                "variable": variable,
+                "status": "requires_aerocom",
+                "packs": ["aerocom"],
+                "disabled_packs": ["aerocom"],
+                "source_fields": ["DOD550"],
+            }
+        ],
+    )
+
+    assert report["variables_with_log_errors"] == [variable]
+    assert report["expected_but_not_produced"] == [variable]
+    assert report["requires_diag_pack"] == []
 
 
 def test_resolve_timeseries_dir_finds_the_directory_beside_the_output_tree(tmp_path):

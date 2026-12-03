@@ -381,6 +381,28 @@ def test_validate_is_strict(case_dir, tmp_path):
     assert "--strict" in _command_of(plan, "validate-seaIce-mon")
 
 
+def test_enabled_cam_diag_packs_reach_every_validation_step(case_dir, tmp_path):
+    """Validation receives the same optional CAM diagnostics as the case."""
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["atmos"],
+        cam_diag_packs=["aerocom", "cosp"],
+    )
+
+    for frequency in ("fx", "mon", "day"):
+        command = _command_of(plan, f"validate-atmos-{frequency}")
+        index = command.index("--cam-diag-pack")
+        assert command[index + 1 : index + 3] == ["aerocom", "cosp"]
+
+
+def test_cam_diag_packs_are_omitted_by_default(case_dir, tmp_path):
+    """Validation keeps its disabled-package default unless selected."""
+    plan = _plan(case_dir, tmp_path / "out", realms=["atmos"])
+
+    assert "--cam-diag-pack" not in _command_of(plan, "validate-atmos-mon")
+
+
 def test_fx_reads_the_raw_history_files(case_dir, tmp_path):
     """The time series generator gives fields without a time axis no file
     of their own, and CLM writes some only to the first history file, so
