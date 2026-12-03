@@ -175,6 +175,11 @@ def parse_args() -> argparse.Namespace:
         help="Optional custom YAML mapping file",
     )
     parser.add_argument(
+        "--include-expected-unmapped",
+        action="store_true",
+        help="Include requested variables expected to have no mapping in the report",
+    )
+    parser.add_argument(
         "--timeseries-dir",
         default=None,
         help=(
@@ -342,6 +347,32 @@ def load_yaml_variables(yaml_path: Path) -> dict[str, dict[str, Any]]:
             f"Unsupported YAML structure in {yaml_path}: expected top-level variables dict"
         )
     return variables
+
+
+def load_expected_unmapped(model: str, realm: str) -> set[str]:
+    """Load branded variables expected to have no mapping for this realm."""
+    filename = f"{model}_expected_no_mapping.yaml"
+    with packaged_mapping_resource(filename) as path:
+        with open(path, encoding="utf-8") as handle:
+            payload = yaml.safe_load(handle) or {}
+    if not isinstance(payload, dict):
+        raise ValueError(f"Expected a realm mapping in {filename}")
+    variables = payload.get(realm) or []
+    if isinstance(variables, str):
+        variables = [variables]
+    if not isinstance(variables, list) or not all(
+        isinstance(variable, str) for variable in variables
+    ):
+        raise ValueError(f"Expected a list of variable names for {realm} in {filename}")
+    return set(variables)
+
+
+def select_unmapped_requested_variables(
+    unmapped: set[str], model: str, realm: str, include_expected: bool
+) -> list[str]:
+    """Select unmapped requested variables to include in the report."""
+    expected = set() if include_expected else load_expected_unmapped(model, realm)
+    return sorted(unmapped - expected)
 
 
 def get_requested_variables(
@@ -1404,7 +1435,9 @@ def main() -> int:
         candidate_names, owners, args.realm, yaml_variables
     )
     mapped_elsewhere_names = set(ownership.mapped_elsewhere)
-    unmapped_requested_variables = sorted(ownership.unmapped)
+    unmapped_requested_variables = select_unmapped_requested_variables(
+        ownership.unmapped, args.model, args.realm, args.include_expected_unmapped
+    )
     expected_variable_set = set(expected_variables)
     if not expected_variable_set:
         logger.warning(

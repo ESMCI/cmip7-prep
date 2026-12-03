@@ -68,6 +68,42 @@ def test_parse_args_accepts_only_source_ids_for_selected_model(monkeypatch, tmp_
     args = validate_cmor_output.parse_args()
 
     assert args.source_id == "NorESM3-MM"
+    assert args.include_expected_unmapped is False
+
+    monkeypatch.setattr(sys, "argv", sys.argv + ["--include-expected-unmapped"])
+    assert validate_cmor_output.parse_args().include_expected_unmapped is True
+
+
+def test_expected_unmapped_variables_are_filtered_by_model_and_realm():
+    """Only expected unmapped names for the selected model and realm are hidden."""
+    expected = "rsds_tavg-u-hxy-is"
+    unmapped = {expected, "unexpected_tavg-u-hxy-u"}
+
+    assert validate_cmor_output.select_unmapped_requested_variables(
+        unmapped, "noresm", "land", False
+    ) == ["unexpected_tavg-u-hxy-u"]
+    assert validate_cmor_output.select_unmapped_requested_variables(
+        unmapped, "noresm", "atmos", False
+    ) == sorted(unmapped)
+    assert validate_cmor_output.select_unmapped_requested_variables(
+        unmapped, "cesm", "land", False
+    ) == sorted(unmapped)
+    assert validate_cmor_output.select_unmapped_requested_variables(
+        unmapped, "noresm", "land", True
+    ) == sorted(unmapped)
+
+
+def test_expected_unmapped_accepts_list_entries(monkeypatch):
+    """Each realm may list multiple branded variable names."""
+    monkeypatch.setattr(
+        validate_cmor_output.yaml,
+        "safe_load",
+        lambda handle: {"land": ["first", "second"]},
+    )
+    assert validate_cmor_output.load_expected_unmapped("noresm", "land") == {
+        "first",
+        "second",
+    }
 
 
 def test_parse_args_rejects_source_id_from_another_model(monkeypatch, tmp_path):
