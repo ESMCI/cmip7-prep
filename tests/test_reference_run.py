@@ -505,6 +505,18 @@ def test_the_two_stages_are_given_separate_worker_counts(case_dir, tmp_path):
     assert cmor[cmor.index("--workers") + 1] == "4"
 
 
+def test_a_step_carries_its_worker_count(case_dir, tmp_path):
+    """The run report states how many workers each step ran with."""
+    plan = _plan(
+        case_dir, tmp_path / "out", realms=["seaIce"], ts_workers=16, cmor_workers=4
+    )
+    workers = {step.key: step.workers for step in plan.steps}
+
+    assert workers["timeseries-seaIce"] == 16
+    assert workers["cmor-seaIce-mon"] == 4
+    assert workers["validate-seaIce-mon"] is None
+
+
 def test_cmorization_has_a_worker_count_of_its_own_by_default(case_dir, tmp_path):
     """Asking for timeseries workers does not change the CMOR ones."""
     plan = _plan(case_dir, tmp_path / "out", realms=["seaIce"], ts_workers=16)

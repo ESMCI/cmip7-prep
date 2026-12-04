@@ -15,6 +15,9 @@ Steps that succeed are recorded in the output directory, so repeating the
 command after an interruption continues rather than starting over; --force
 runs everything again.
 
+Each step's result, time, workers and command also go into a run report beside
+the validation reports, which index.html shows on its Run tab.
+
 It is meant to be run on the machine holding the data, interactively -- there
 is no batch submission here.  A full run takes a while, so start it under
 ``tmux`` or ``screen`` if the connection might drop.  Use ``--dry-run`` first to
@@ -28,6 +31,7 @@ import argparse
 import json
 import logging
 import datetime
+import shlex
 import subprocess
 import sys
 import time
@@ -56,6 +60,7 @@ from cmip7_prep.reference_run import (
     build_plan,
     record_data_version,
 )
+from build_validation_html import build_site
 
 logger = logging.getLogger("run_reference_case")
 
@@ -198,7 +203,9 @@ def parse_arguments():
         action="store_true",
         help=(
             "Have validation rebuild its static HTML index, so the reports "
-            "and plots for every realm can be browsed in one place"
+            "and plots for every realm can be browsed in one place. The index "
+            "also shows this run: each step's result, time and workers, and "
+            "the command it was started with"
         ),
     )
     reporting.add_argument(
@@ -304,14 +311,21 @@ def step_log_dir(outdir: Path, tag: str | None) -> Path:
     return outdir / "logs" / tag
 
 
-# Some steps end in a way that is neither success nor failure. This table gives
-# the label each such ending gets in the summary. The run records the step and
-# carries on.
+# Some steps end with an exit code that is neither success nor failure. This
+# table gives the label each such ending gets in the summary. The run records
+# the step and carries on. A step with nothing to write did all there was to
+# do, so it reads as ok.
 NOTED_OUTCOMES = {
     ("validate", RAN_AND_FOUND_PROBLEMS): "reported problems",
     ("timeseries", A_FREQUENCY_IS_EMPTY): "warning",
-    ("cmor", NOTHING_TO_WRITE): "warning",
-    ("fx", NOTHING_TO_WRITE): "warning",
+    ("cmor", NOTHING_TO_WRITE): "ok",
+    ("fx", NOTHING_TO_WRITE): "ok",
+}
+
+# The remark that follows the label of such a step in the log and the summary.
+OUTCOME_REMARKS = {
+    ("cmor", NOTHING_TO_WRITE): "nothing to write",
+    ("fx", NOTHING_TO_WRITE): "nothing to write",
 }
 
 
@@ -384,10 +398,132 @@ def record_completed(path: Path, done: set[str]) -> None:
         logger.warning("Could not record progress in %s: %s", path, exc)
 
 
+# The run report is written beside the validation reports, in the directory
+# index.html is built from.  Each period has its own, like its record of
+# finished steps.
+REPORTS_DIR = "validation_reports"
+RUN_REPORT_NAME = "run_report.json"
+
+# What each noted outcome means.  The run report carries it, because a reader
+# of index.html may not be able to open the step log.
+OUTCOME_NOTES = {
+    ("validate", RAN_AND_FOUND_PROBLEMS): (
+        "Validation ran and listed problems with the output."
+    ),
+    ("timeseries", A_FREQUENCY_IS_EMPTY): (
+        "A frequency has no time series. The case wrote no history files "
+        "holding the variables this realm needs at that frequency."
+    ),
+    ("cmor", NOTHING_TO_WRITE): "No mapped variable at this frequency.",
+    ("fx", NOTHING_TO_WRITE): "No mapped time-invariant variable.",
+}
+
+# How many lines of a failed step's log the run report keeps.
+LOG_TAIL_LINES = 20
+
+
+def run_report_path(cmor_root: Path, tag: str | None) -> Path:
+    """Return the path of a period's run report."""
+    name = RUN_REPORT_NAME if tag is None else f"run_report_{tag}.json"
+    return Path(cmor_root) / REPORTS_DIR / name
+
+
+def read_run_report(path: Path) -> dict:
+    """Return a period's run report, or an empty one when there is none yet."""
+    if not path.is_file():
+        return {}
+    try:
+        report = json.loads(path.read_text(encoding="utf-8"))
+    except (ValueError, OSError) as exc:
+        logger.warning("Ignoring %s: %s", path, exc)
+        return {}
+    return report if isinstance(report, dict) else {}
+
+
+def record_run_report(path: Path, report: dict) -> None:
+    """Write a period's run report."""
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    except OSError as exc:
+        logger.warning("Could not write the run report %s: %s", path, exc)
+
+
+def now() -> str:
+    """Return the local time to the second, as the run report records it."""
+    return datetime.datetime.now().isoformat(timespec="seconds")
+
+
+def start_run_report(
+    path: Path, args: argparse.Namespace, tag: str | None, skipped: list[str]
+) -> dict:
+    """Return the period's run report with this invocation added to it.
+
+    A repeated run of a period keeps the steps of the earlier runs, so the
+    report holds the latest result of every step.
+    """
+    report = read_run_report(path)
+    report.update(
+        {
+            "period": tag,
+            "case": Path(args.case_dir).name,
+            "case_dir": str(args.case_dir),
+            "outdir": str(args.outdir),
+            "model": args.model,
+            "model_res": args.model_res,
+            "experiment": args.experiment,
+            "data_version": args.data_version,
+            "variant_label": args.variant_label,
+            "ts_workers": args.ts_workers,
+            "cmor_workers": args.cmor_workers,
+            "skipped": list(skipped),
+        }
+    )
+    report.setdefault("steps", [])
+    report.setdefault("invocations", []).append(
+        {"started": now(), "finished": None, "command": shlex.join(sys.argv)}
+    )
+    return report
+
+
+def add_step_to_report(report: dict, outcome: dict) -> None:
+    """Put one step's result in the report, in place of any earlier result."""
+    steps = report.setdefault("steps", [])
+    for index, step in enumerate(steps):
+        if step["key"] == outcome["key"]:
+            steps[index] = outcome
+            return
+    steps.append(outcome)
+
+
+def log_tail(log_path: Path, lines: int = LOG_TAIL_LINES) -> list[str]:
+    """Return the last lines of a step log."""
+    try:
+        text = Path(log_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return []
+    return text.splitlines()[-lines:]
+
+
+def rebuild_index(cmor_root: Path) -> None:
+    """Rebuild index.html so that it shows the whole run.
+
+    The last validation step builds the page before its own result is in the
+    run report.
+    """
+    try:
+        index = build_site(Path(cmor_root) / REPORTS_DIR)
+    except OSError as exc:
+        logger.warning("Could not rebuild the validation index: %s", exc)
+        return
+    logger.info("The run report and the validation reports are in %s.", index)
+
+
 def run_step(step: Step, log_dir: Path) -> dict:
     """Run one step, tee its output to a log file, and return the outcome."""
     log_path = log_dir / step.log_name
     logger.info("[%s] %s", step.key, " ".join(step.command))
+    started_at = now()
     started = time.time()
     with open(log_path, "w", encoding="utf-8") as log_file:
         log_file.write(" ".join(step.command) + "\n\n")
@@ -399,18 +535,31 @@ def run_step(step: Step, log_dir: Path) -> dict:
             check=False,
         )
     elapsed = time.time() - started
+    label = outcome_label(step.stage, completed.returncode)
     outcome = {
         "key": step.key,
         "stage": step.stage,
         "realm": step.realm,
         "frequency": step.frequency,
         "returncode": completed.returncode,
+        "outcome": label,
         "seconds": elapsed,
+        "workers": step.workers or 1,
+        "started": started_at,
+        "finished": now(),
+        "command": shlex.join(step.command),
         "log": str(log_path),
     }
-    label = outcome_label(step.stage, completed.returncode)
+    note = OUTCOME_NOTES.get((step.stage, completed.returncode))
+    if note:
+        outcome["note"] = note
+    if label.startswith("FAILED"):
+        outcome["log_tail"] = log_tail(log_path)
     if label == "ok":
-        logger.info("[%s] ok in %.1fs", step.key, elapsed)
+        remark = OUTCOME_REMARKS.get((step.stage, completed.returncode))
+        logger.info(
+            "[%s] ok in %.1fs%s", step.key, elapsed, f", {remark}" if remark else ""
+        )
     elif label != "ok" and not label.startswith("FAILED"):
         # Neither success nor failure: a validation report, or a time series
         # step warning that a frequency has no output.  The log says which.
@@ -506,6 +655,9 @@ def print_report(outcomes: list[dict], plan: Plan) -> None:
     width = max((len(o["key"]) for o in outcomes), default=10)
     for outcome in outcomes:
         status = outcome_label(outcome["stage"], outcome["returncode"])
+        remark = OUTCOME_REMARKS.get((outcome["stage"], outcome["returncode"]))
+        if remark:
+            status += f", {remark}"
         say(f"  {outcome['key']:<{width}}  {outcome['seconds']:9.1f}s  {status}")
 
     # Counted the way they are labelled: a validation report is not a failure.
@@ -681,6 +833,9 @@ def main():
     logger.info("Each step's output goes to %s.", log_dir)
     logger.info("A record of every run of this period goes to %s.", run_log)
 
+    report_file = run_report_path(plan.cmor_root, tag)
+    report = start_run_report(report_file, args, tag, plan.skipped)
+
     outcomes = []
     for step in plan.steps:
         if step.key in completed:
@@ -688,6 +843,9 @@ def main():
             continue
         outcome = run_step(step, log_dir)
         outcomes.append(outcome)
+        # Written after every step, so index.html can show a run in progress.
+        add_step_to_report(report, outcome)
+        record_run_report(report_file, report)
 
         if counts_as_done(step.stage, outcome["returncode"]):
             completed.add(step.key)
@@ -706,7 +864,11 @@ def main():
     if not outcomes:
         logger.info("Nothing left to do: every planned step was already completed")
         return
+    report["invocations"][-1]["finished"] = now()
+    record_run_report(report_file, report)
     print_report(outcomes, plan)
+    if args.html:
+        rebuild_index(plan.cmor_root)
 
     # A validation report is not a failure of the run, so it does not decide
     # the exit code either -- otherwise every run exits non-zero for ever,
