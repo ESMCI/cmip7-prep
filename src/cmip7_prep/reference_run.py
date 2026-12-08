@@ -22,10 +22,11 @@ import os
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Sequence
+from typing import Mapping as TMapping, Sequence
 
 from .grids import MODEL_RESOLUTIONS
 from .include_patterns import all_include_patterns, load_include_patterns
+from .mapping_compat import Mapping
 from .regrid_maps import load_regrid_maps, resolve_by_resolution
 
 # Which component directory holds each realm's history files.  Mirrors
@@ -185,6 +186,23 @@ def source_id_for_resolution(model: str, model_res: str) -> str:
     return source_id
 
 
+def selected_variables_for(
+    model: str,
+    realm: str,
+    frequency: str,
+    variables: Sequence[str] | TMapping[str, Sequence[str]] | None,
+) -> list[str] | None:
+    """Return the requested branded variables owned by one realm/frequency."""
+    if variables is None:
+        return None
+    requested = (
+        variables.get(frequency, ()) if isinstance(variables, TMapping) else variables
+    )
+    mapping = Mapping.from_packaged_default(f"{model}_to_cmip7_{realm}.yaml")
+    available = set(mapping.iter_variable_names(frequency))
+    return [variable for variable in requested if variable in available]
+
+
 def build_plan(
     case_dir: os.PathLike | str,
     outdir: os.PathLike | str,
@@ -206,6 +224,7 @@ def build_plan(
     plots: bool = False,
     html: bool = False,
     max_plots: int | None = None,
+    variables: Sequence[str] | TMapping[str, Sequence[str]] | None = None,
     scripts_dir: os.PathLike | str = "scripts",
 ) -> Plan:
     """Return the full plan for one reference-case run.
@@ -300,8 +319,36 @@ def build_plan(
 
         sheet = ice_sheet or DEFAULT_ICE_SHEET if realm == "landIce" else None
         ts_dir = timeseries_root / realm
+        variables_by_frequency = {
+            frequency: selected_variables_for(model, realm, frequency, variables)
+            for frequency in realm_frequencies
+        }
+        if variables is not None:
+            variables_by_frequency = {
+                frequency: selected
+                for frequency, selected in variables_by_frequency.items()
+                if selected
+            }
+            realm_frequencies = list(variables_by_frequency)
+        fx_variables = selected_variables_for(model, realm, "fx", variables)
+        run_fx = variables is None or bool(fx_variables)
+        if variables is not None and not variables_by_frequency and not run_fx:
+            plan.skipped.append(
+                f"{realm}: none of the requested variables are mapped at "
+                "the requested frequencies"
+            )
+            continue
+        ts_variables = None
+        if variables is not None:
+            ts_variables = list(
+                dict.fromkeys(
+                    variable
+                    for selected in variables_by_frequency.values()
+                    for variable in selected or ()
+                )
+            )
 
-        if "timeseries" in stages:
+        if "timeseries" in stages and (variables is None or bool(ts_variables)):
             plan.steps.append(
                 _timeseries_step(
                     scripts_dir=scripts_dir,
@@ -315,6 +362,7 @@ def build_plan(
                     sheet=sheet,
                     tables_root=tables_root,
                     overwrite=overwrite_timeseries,
+                    variables=ts_variables,
                 )
             )
 
@@ -323,7 +371,7 @@ def build_plan(
         # a field without a time axis no file of its own, and CLM writes some
         # only to the first history file -- and cmor_driver.py skips any
         # already in the output tree, so repeating this step is cheap.
-        if "fx" in stages:
+        if "fx" in stages and run_fx:
             plan.steps.append(
                 _cmor_step(
                     scripts_dir=scripts_dir,
@@ -340,9 +388,10 @@ def build_plan(
                     tables_root=tables_root,
                     stage="fx",
                     data_version=data_version,
+                    variables=fx_variables,
                 )
             )
-        if "fx" in stages and "validate" in stages:
+        if "fx" in stages and "validate" in stages and run_fx:
             plan.steps.append(
                 _validate_step(
                     scripts_dir=scripts_dir,
@@ -356,6 +405,7 @@ def build_plan(
                     html=html,
                     max_plots=max_plots,
                     source_id=source_id_for_resolution(model, model_res),
+                    variables=fx_variables,
                 )
             )
 
@@ -378,6 +428,7 @@ def build_plan(
                         variant_label=variant_label,
                         tables_root=tables_root,
                         case_dir=case_dir,
+                        variables=variables_by_frequency[frequency],
                     )
                 )
             if "validate" in stages:
@@ -394,6 +445,7 @@ def build_plan(
                         plots=plots,
                         html=html,
                         max_plots=max_plots,
+                        variables=variables_by_frequency[frequency],
                     )
                 )
 
@@ -423,6 +475,7 @@ def _timeseries_step(
     sheet,
     tables_root=None,
     overwrite=False,
+    variables=None,
 ) -> Step:
     """Return the gen_timeseries.py step for one realm."""
     command = [
@@ -449,6 +502,8 @@ def _timeseries_step(
         command += ["--tables-root", str(tables_root)]
     if overwrite:
         command.append("--overwrite_timeseries")
+    if variables:
+        command += ["--cmip-vars", *variables]
     return Step(
         key=f"timeseries-{realm}", stage="timeseries", realm=realm, command=command
     )
@@ -507,6 +562,7 @@ def _cmor_step(
     variant_label=None,
     tables_root=None,
     case_dir=None,
+    variables=None,
     stage="cmor",
 ) -> Step:
     """Return the cmor_driver.py step for one realm and frequency.
@@ -550,6 +606,8 @@ def _cmor_step(
     # named only when the archive holds that file.
     if case_dir and env_run_path(case_dir).is_file():
         command += ["--case-dir", str(case_dir)]
+    if variables:
+        command += ["--cmip-vars", *variables]
     return Step(
         key=f"cmor-{realm}-{frequency}",
         stage=stage,
@@ -572,6 +630,7 @@ def _validate_step(
     plots=False,
     html=False,
     max_plots=None,
+    variables=None,
 ) -> Step:
     """Return the validate_cmor_output.py step for one realm and frequency."""
     command = [
@@ -601,6 +660,8 @@ def _validate_step(
         command += ["--max-plots", str(max_plots)]
     if html:
         command.append("--html")
+    if variables:
+        command += ["--variables", *variables]
     return Step(
         key=f"validate-{realm}-{frequency}",
         stage="validate",

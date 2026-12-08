@@ -530,6 +530,52 @@ def test_timeseries_resumes_unless_overwriting_was_asked_for(case_dir, tmp_path)
     assert "--overwrite_timeseries" in _command_of(rewriting, "timeseries-seaIce")
 
 
+def test_variable_selection_reaches_every_generation_stage(case_dir, tmp_path):
+    """A targeted run resolves branded names back to native time-series fields."""
+    variable = "mmrbc_tavg-h2m-hxy-u"
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["aerosol"],
+        frequencies=["day"],
+        variables=[variable],
+    )
+    timeseries = _command_of(plan, "timeseries-aerosol")
+    cmor = _command_of(plan, "cmor-aerosol-day")
+    validate = _command_of(plan, "validate-aerosol-day")
+    assert timeseries[timeseries.index("--cmip-vars") + 1] == variable
+    assert cmor[cmor.index("--cmip-vars") + 1] == variable
+    assert validate[validate.index("--variables") + 1] == variable
+
+
+def test_variable_selection_drops_other_realms(case_dir, tmp_path):
+    """The runner plans only the mapping owner of each explicit selection."""
+    variable = "cSoilPools_tavg-u-hxy-lnd"
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land", "aerosol"],
+        variables=[variable],
+    )
+    assert {step.realm for step in plan.steps} == {"land"}
+    assert {step.frequency for step in plan.for_stage("cmor")} == set(
+        frequencies_for("noresm", "land")
+    )
+
+
+def test_frequency_scoped_variables_only_plan_their_report_frequency(case_dir, tmp_path):
+    """A missing-only selection keeps the report's realm/frequency scope."""
+    variable = "cSoilPools_tavg-u-hxy-lnd"
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land"],
+        variables={"mon": [variable]},
+    )
+    assert [step.frequency for step in plan.for_stage("cmor")] == ["mon"]
+    assert [step.frequency for step in plan.for_stage("validate")] == ["mon"]
+
+
 def test_steps_run_with_the_interpreter_running_the_plan(case_dir, tmp_path):
     """Every step uses this interpreter, not whatever 'python' means.
 

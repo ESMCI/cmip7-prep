@@ -42,6 +42,38 @@ figures for that realm.
 --realms seaIce --frequencies day
 ```
 
+## Test or repair selected variables
+
+Pass branded CMIP7 names to narrow all three data-producing stages. The runner
+maps them to the native fields needed by time-series generation, CMORization,
+and strict validation:
+
+```bash
+--realms land aerosol \
+--frequencies mon day \
+--variables \
+  cSoilPools_tavg-u-hxy-lnd \
+  mmrbc_tavg-h2m-hxy-u
+```
+
+Existing time series are reused. Add `--stages cmor validate` when the existing
+time-series output is already known to contain the required source fields.
+Targeted selections always run their steps again and do not mark a whole
+realm/frequency step complete in `completed_steps.json`.
+
+## Rerun the variables a validation report found missing
+
+```bash
+--missing-only
+```
+
+The runner reads `missing_variables.csv` under the existing
+`cmor/validation_reports/` subsets, then applies the same branded-variable
+filter. Each variable keeps the frequency of the report it came from, so a
+monthly miss is not regenerated for daily output. Combine it with `--realms`,
+`--frequencies`, or `--stages` when only part of the reports should be
+repaired.
+
 ## Check the output files join up
 
 Each variable's files should cover its period exactly once. This opens them and

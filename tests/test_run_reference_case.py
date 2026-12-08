@@ -14,6 +14,7 @@ from run_reference_case import (
     period_tag,
     read_completed,
     record_completed,
+    missing_variables_from_reports,
     should_stop,
     step_label,
     step_log_dir,
@@ -205,3 +206,25 @@ class TestWhereProgressAndLogsGo:
     def test_a_missing_progress_file_is_not_an_error(self, tmp_path):
         """A first run has nothing recorded yet."""
         assert read_completed(completed_path(tmp_path, "1-50")) == set()
+
+
+def test_missing_variables_are_read_from_selected_validation_reports(tmp_path):
+    """Missing-only reruns consume the validator's persistent CSV output."""
+    report = (
+        tmp_path
+        / "validation_reports"
+        / "noresm_NorESM3-LM_land_piControl_mon"
+    )
+    report.mkdir(parents=True)
+    (report / "missing_variables.csv").write_text(
+        "variable,reason\ncSoilPools_tavg-u-hxy-lnd,failed\n",
+        encoding="utf-8",
+    )
+    assert missing_variables_from_reports(
+        tmp_path,
+        "noresm",
+        "NorESM3-LM",
+        "piControl",
+        ["land"],
+        ["mon"],
+    ) == {"mon": ["cSoilPools_tavg-u-hxy-lnd"]}
