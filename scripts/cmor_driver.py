@@ -273,12 +273,26 @@ def parse_args():
         ),
     )
     case.add_argument(
+        "--first-case-dir",
+        type=str,
+        default=None,
+        help=(
+            "Archived case root of the first case of the run, for a run made "
+            "in several cases. The run's parent is read from this case. "
+            "(default: for noresm, found by following RUN_REFCASE back from "
+            "--case-dir while each case carries on the one before, which it "
+            "does when it starts on the date it was started from and the two "
+            "case names agree up to their first full stop; for cesm, "
+            "--case-dir)"
+        ),
+    )
+    case.add_argument(
         "--parent-case-dir",
         type=str,
         default=None,
         help=(
             "Archived case root of the parent run. (default: the directory "
-            "named RUN_REFCASE beside --case-dir)"
+            "named RUN_REFCASE beside the first case of the run)"
         ),
     )
 
@@ -988,7 +1002,12 @@ def main():
     if args.case_dir:
         try:
             branch = branch_attributes(
-                args.case_dir, realm, TSDIR, args.parent_case_dir
+                args.case_dir,
+                realm,
+                TSDIR,
+                args.parent_case_dir,
+                first_case_dir=args.first_case_dir,
+                follow_continuations=args.model == "noresm",
             )
         except (FileNotFoundError, ValueError) as exc:
             logger.error("Cannot work out the branch attributes: %s", exc)
