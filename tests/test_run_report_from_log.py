@@ -9,6 +9,8 @@ from run_report_from_log import parse_run_log, split_key
 
 OUT = "/out/case.cmor"
 NAME = "run_reference_case:"
+# The sample has the lines a run writes, which are longer than the limit.
+# pylint: disable=line-too-long
 RUN_LOG = f"""
 ==============================================================================
 RUN STARTED 2026-11-26T09:00:00
@@ -51,6 +53,7 @@ RUN STARTED 2026-11-27T08:00:00
 2026-11-27 08:00:03,556 INFO {NAME} [cmor-atmos-mon] python cmor_driver.py --realm atmos --frequency mon --workers 6
 2026-11-27 08:29:12,056 INFO {NAME} [cmor-atmos-mon] ok in 1748.5s
 """
+# pylint: enable=line-too-long
 
 
 def steps_by_key(report):
