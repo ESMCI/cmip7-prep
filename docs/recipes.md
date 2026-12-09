@@ -78,6 +78,14 @@ refreshes the full report for each affected realm and frequency, including
 variables outside the repair selection. Combine it with `--realms`,
 `--frequencies`, or `--stages` when only part of the reports should be
 repaired; if `validate` is omitted from `--stages`, reports are not refreshed.
+Reports must have the same ensemble scope as the run: the same
+`--variant-label`, or no ensemble filter on either. Each realm/frequency
+directory holds only the latest full report, so validate the desired member
+again before using `--missing-only` if another member's report replaced it or
+the report's ensemble scope is unavailable.
+Use `--frequencies fx` to repair only fixed fields. These read the realm's raw
+history directory directly, without generating time series; the necessary
+history files must still be present.
 
 ## Check the output files join up
 

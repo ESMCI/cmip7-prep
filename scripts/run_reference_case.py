@@ -162,8 +162,9 @@ def parse_arguments():
         action="store_true",
         help=(
             "Read missing_variables.csv from prior validation reports in the "
-            "output tree and rerun only those branded variables; when validation "
-            "is selected, refresh the full reports for affected scopes"
+            "output tree with the same ensemble scope and rerun only those "
+            "branded variables; when validation is selected, refresh the full "
+            "reports for affected scopes"
         ),
     )
     selection.add_argument(
@@ -427,8 +428,9 @@ def missing_variables_from_reports(
     experiment: str,
     realms: list[str] | None = None,
     frequencies: list[str] | None = None,
+    variant_label: str | None = None,
 ) -> dict[str, list[str]]:
-    """Return missing variables grouped by the frequency of their report."""
+    """Return missing variables from reports matching the requested ensemble."""
     wanted_realms = set(realms or realms_for(model))
     missing: dict[str, list[str]] = {}
     found_reports = 0
@@ -443,6 +445,34 @@ def missing_variables_from_reports(
             path = report / "missing_variables.csv"
             if not path.is_file():
                 continue
+            summary_path = report / "validation_summary.json"
+            try:
+                summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ValueError(
+                    f"Cannot determine ensemble scope from {summary_path}: {exc}. "
+                    "Rerun full validation for the requested ensemble."
+                ) from exc
+            scope = summary.get("scope") if isinstance(summary, dict) else None
+            if (
+                not isinstance(scope, dict)
+                or "ensemble_member" not in scope
+                or (
+                    scope["ensemble_member"] is not None
+                    and not isinstance(scope["ensemble_member"], str)
+                )
+            ):
+                raise ValueError(
+                    f"Missing or invalid ensemble scope in {summary_path}. "
+                    "Rerun full validation for the requested ensemble."
+                )
+            if scope["ensemble_member"] != variant_label:
+                raise ValueError(
+                    f"Ensemble scope mismatch in {summary_path}: "
+                    f"report has {scope['ensemble_member']!r}, requested "
+                    f"{variant_label!r} (None means all members). "
+                    "Rerun full validation for the requested ensemble."
+                )
             found_reports += 1
             with path.open(newline="", encoding="utf-8") as handle:
                 for row in csv.DictReader(handle):
@@ -812,6 +842,7 @@ def main():
                 args.experiment,
                 args.realms,
                 args.frequencies,
+                args.variant_label,
             )
         except ValueError as exc:
             logger.error("%s", exc)

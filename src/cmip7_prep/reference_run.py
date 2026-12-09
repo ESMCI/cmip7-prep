@@ -302,8 +302,18 @@ def build_plan(
             plan.skipped.append(f"{realm}: no history directory at {inputdir}")
             continue
 
+        fx_variables = selected_variables_for(model, realm, "fx", variables)
+        run_fx = variables is None or bool(fx_variables)
+        fx_without_streams = (
+            "fx" in stages
+            and run_fx
+            and (
+                variables is not None
+                or (frequencies is not None and "fx" in frequencies)
+            )
+        )
         declared = _realm_frequencies(model, realm, frequencies)
-        if not declared:
+        if not declared and not fx_without_streams:
             plan.skipped.append(
                 f"{realm}: none of the requested frequencies are declared"
             )
@@ -321,7 +331,7 @@ def build_plan(
                 f"{realm}: no history files for {absent}; this case did not "
                 "write those streams"
             )
-        if not realm_frequencies:
+        if not realm_frequencies and not fx_without_streams:
             continue
 
         sheet = ice_sheet or DEFAULT_ICE_SHEET if realm == "landIce" else None
@@ -337,8 +347,6 @@ def build_plan(
                 if selected
             }
             realm_frequencies = list(variables_by_frequency)
-        fx_variables = selected_variables_for(model, realm, "fx", variables)
-        run_fx = variables is None or bool(fx_variables)
         if variables is not None and not variables_by_frequency and not run_fx:
             plan.skipped.append(
                 f"{realm}: none of the requested variables are mapped at "
@@ -355,7 +363,11 @@ def build_plan(
                 )
             )
 
-        if "timeseries" in stages and (variables is None or bool(ts_variables)):
+        if (
+            "timeseries" in stages
+            and realm_frequencies
+            and (variables is None or bool(ts_variables))
+        ):
             plan.steps.append(
                 _timeseries_step(
                     scripts_dir=scripts_dir,

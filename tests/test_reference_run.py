@@ -615,6 +615,55 @@ def test_missing_only_refreshes_full_reports_without_widening_generation(
         assert "--variables" not in _command_of(plan, key)
 
 
+@pytest.mark.parametrize("frequencies", [["fx"], ["mon"]])
+def test_missing_only_fx_does_not_require_a_matching_history_stream(
+    tmp_path, frequencies
+):
+    """Fixed fields are planned even when no selected time stream was written."""
+    case = tmp_path / "case"
+    (case / "lnd" / "hist").mkdir(parents=True)
+    fixed = "mrsofc_ti-u-hxy-lnd"
+    plan = _plan(
+        case,
+        tmp_path / "out",
+        realms=["land"],
+        frequencies=frequencies,
+        variables={"fx": [fixed]},
+        refresh_full_validation=True,
+    )
+    assert [step.key for step in plan.steps] == [
+        "cmor-land-fx",
+        "validate-land-fx",
+    ]
+    command = _command_of(plan, "cmor-land-fx")
+    assert command[command.index("--cmip-vars") + 1] == fixed
+    assert command[command.index("--tsdir") + 1] == str(case / "lnd" / "hist")
+    assert "--variables" not in _command_of(plan, "validate-land-fx")
+
+
+def test_explicit_fx_frequency_without_variable_selection(case_dir, tmp_path):
+    """An unfiltered fx-only request does not plan an empty time-series step."""
+    plan = _plan(case_dir, tmp_path / "out", realms=["land"], frequencies=["fx"])
+    assert [step.key for step in plan.steps] == [
+        "cmor-land-fx",
+        "validate-land-fx",
+    ]
+    assert "--cmip-vars" not in _command_of(plan, "cmor-land-fx")
+
+
+def test_fx_selection_does_not_override_excluded_fx_stage(case_dir, tmp_path):
+    """A fixed-field repair does not add a stage the caller excluded."""
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land"],
+        frequencies=["fx"],
+        stages=["cmor", "validate"],
+        variables={"fx": ["mrsofc_ti-u-hxy-lnd"]},
+    )
+    assert not plan.steps
+
+
 def test_missing_only_refresh_respects_excluded_validation_stage(case_dir, tmp_path):
     """An explicit stage selection does not implicitly add validation."""
     plan = _plan(

@@ -48,6 +48,9 @@ version, giving the version, the date and whatever `--data-version-note` said.
 These live under `cmor/validation_reports/`. Each realm and frequency gets its
 own directory, named `<model>_<source-id>_<realm>_<experiment>_<frequency>`,
 and one index covers them all.
+Ensemble members share this directory: validating another member replaces the
+previous full report. `--missing-only` requires its ensemble scope to match the
+requested `--variant-label` (or both to be unfiltered).
 
 Validation restricted with `--variables` writes instead under
 `validation_reports/targeted/`, with its own optional HTML index. It does not

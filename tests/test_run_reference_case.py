@@ -1,6 +1,7 @@
 """Tests for scripts/run_reference_case.py."""
 
 import argparse
+import json
 import os
 import sys
 
@@ -224,6 +225,9 @@ def test_missing_variables_are_read_from_selected_validation_reports(tmp_path):
         "variable,reason\ncSoilPools_tavg-u-hxy-lnd,failed\n",
         encoding="utf-8",
     )
+    (report / "validation_summary.json").write_text(
+        json.dumps({"scope": {"ensemble_member": None}}), encoding="utf-8"
+    )
     assert missing_variables_from_reports(
         tmp_path,
         "noresm",
@@ -232,6 +236,152 @@ def test_missing_variables_are_read_from_selected_validation_reports(tmp_path):
         ["land"],
         ["mon"],
     ) == {"mon": ["cSoilPools_tavg-u-hxy-lnd"]}
+
+
+@pytest.mark.parametrize(
+    ("report_member", "requested_member", "matches"),
+    [
+        ("r1i1p1f1", "r1i1p1f1", True),
+        ("r1i1p1f1", "r2i1p1f1", False),
+        (None, "r2i1p1f1", False),
+        ("r1i1p1f1", None, False),
+        (None, None, True),
+    ],
+)
+def test_missing_only_checks_each_report_ensemble(
+    tmp_path, report_member, requested_member, matches
+):
+    """A missing list is valid only for the ensemble scope it was built for."""
+    root = tmp_path / "validation_reports"
+    for frequency, member in [("day", requested_member), ("mon", report_member)]:
+        report = root / f"noresm_NorESM3-LM_land_piControl_{frequency}"
+        report.mkdir(parents=True)
+        (report / "missing_variables.csv").write_text(
+            "variable\n" + ("missing\n" if frequency == "day" else ""),
+            encoding="utf-8",
+        )
+        (report / "validation_summary.json").write_text(
+            json.dumps({"scope": {"ensemble_member": member}}), encoding="utf-8"
+        )
+    args = (tmp_path, "noresm", "NorESM3-LM", "piControl", ["land"])
+    if matches:
+        assert missing_variables_from_reports(
+            *args, variant_label=requested_member
+        ) == {"day": ["missing"]}
+    else:
+        with pytest.raises(ValueError, match="ensemble"):
+            missing_variables_from_reports(*args, variant_label=requested_member)
+
+
+@pytest.mark.parametrize("summary", [None, "not json", "{}", '{"scope": {}}'])
+def test_missing_only_rejects_unknown_report_scope(tmp_path, summary):
+    """Missing or unreadable scope cannot establish which member was checked."""
+    report = tmp_path / "validation_reports" / "noresm_NorESM3-LM_land_piControl_mon"
+    report.mkdir(parents=True)
+    (report / "missing_variables.csv").write_text("variable\n", encoding="utf-8")
+    if summary is not None:
+        (report / "validation_summary.json").write_text(summary, encoding="utf-8")
+    with pytest.raises(ValueError, match="ensemble"):
+        missing_variables_from_reports(
+            tmp_path, "noresm", "NorESM3-LM", "piControl", ["land"]
+        )
+
+
+def test_missing_only_passes_variant_label_to_report_reader(tmp_path, monkeypatch):
+    """A complete report for another member must not end the run as complete."""
+    report = (
+        tmp_path
+        / "out"
+        / "cmor"
+        / "validation_reports"
+        / "noresm_NorESM3-LM_land_piControl_mon"
+    )
+    report.mkdir(parents=True)
+    (report / "missing_variables.csv").write_text("variable\n", encoding="utf-8")
+    (report / "validation_summary.json").write_text(
+        json.dumps({"scope": {"ensemble_member": "r1i1p1f1"}}), encoding="utf-8"
+    )
+    monkeypatch.setattr(run_reference_case, "_start_run_log", lambda _: tmp_path)
+    monkeypatch.setattr(run_reference_case, "validate_cv", lambda *_: None)
+    monkeypatch.setattr(
+        run_reference_case, "source_id_for_resolution", lambda *_: "NorESM3-LM"
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_reference_case.py",
+            "--case-dir",
+            str(tmp_path),
+            "--outdir",
+            str(tmp_path / "out"),
+            "--model",
+            "noresm",
+            "--model-res",
+            "NorESM3-LM",
+            "--experiment",
+            "piControl",
+            "--data-version",
+            "v20200101",
+            "--realms",
+            "land",
+            "--missing-only",
+            "--variant-label",
+            "r2i1p1f1",
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        run_reference_case.main()
+    assert exc.value.code == 2
+
+
+def test_missing_only_fx_report_builds_a_plan(tmp_path, monkeypatch, capsys):
+    """The CLI carries an fx-only missing list through to the planner."""
+    case = tmp_path / "case"
+    (case / "lnd" / "hist").mkdir(parents=True)
+    out = tmp_path / "out"
+    report = out / "cmor" / "validation_reports" / "noresm_NorESM3-LM_land_piControl_fx"
+    report.mkdir(parents=True)
+    fixed = "mrsofc_ti-u-hxy-lnd"
+    (report / "missing_variables.csv").write_text(
+        f"variable\n{fixed}\n", encoding="utf-8"
+    )
+    (report / "validation_summary.json").write_text(
+        json.dumps({"scope": {"ensemble_member": None}}), encoding="utf-8"
+    )
+    monkeypatch.setattr(run_reference_case, "_start_run_log", lambda _: tmp_path)
+    monkeypatch.setattr(run_reference_case, "validate_cv", lambda *_: None)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_reference_case.py",
+            "--case-dir",
+            str(case),
+            "--outdir",
+            str(out),
+            "--model",
+            "noresm",
+            "--model-res",
+            "NorESM3-LM",
+            "--experiment",
+            "piControl",
+            "--data-version",
+            "v20200101",
+            "--realms",
+            "land",
+            "--frequencies",
+            "fx",
+            "--missing-only",
+            "--dry-run",
+        ],
+    )
+    run_reference_case.main()
+    output = capsys.readouterr().out
+    assert fixed in output
+    assert "cmor_driver.py" in output
+    assert "validate_cmor_output.py" in output
+    assert "gen_timeseries.py" not in output
 
 
 @pytest.mark.parametrize(
