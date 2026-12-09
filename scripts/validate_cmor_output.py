@@ -191,7 +191,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--report-dir",
         default=None,
-        help="Directory for validation reports; defaults to <root-output-path>/validation_reports/<subset>",
+        help=(
+            "Directory for validation reports; defaults to "
+            "<root-output-path>/validation_reports/<subset>, or "
+            "validation_reports/targeted/<subset> when --variables is used"
+        ),
     )
     parser.add_argument(
         "--plot-timeseries",
@@ -311,7 +315,10 @@ def default_report_dir(args: argparse.Namespace) -> Path:
         f"{args.model}_{args.source_id}_{args.realm}_"
         f"{args.experiment}_{args.frequency}"
     )
-    return root / "validation_reports" / subset
+    reports = root / "validation_reports"
+    if getattr(args, "variables", None):
+        reports /= "targeted"
+    return reports / subset
 
 
 def get_yaml_path(model: str, realm: str, custom_yaml: str | None) -> Path:

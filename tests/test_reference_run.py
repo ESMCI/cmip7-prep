@@ -542,6 +542,143 @@ def test_timeseries_resumes_unless_overwriting_was_asked_for(case_dir, tmp_path)
     assert "--overwrite_timeseries" in _command_of(rewriting, "timeseries-seaIce")
 
 
+def test_variable_selection_reaches_every_generation_stage(case_dir, tmp_path):
+    """A targeted run resolves branded names back to native time-series fields."""
+    variable = "mmrbc_tavg-h2m-hxy-u"
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["aerosol"],
+        frequencies=["day"],
+        variables=[variable],
+    )
+    timeseries = _command_of(plan, "timeseries-aerosol")
+    cmor = _command_of(plan, "cmor-aerosol-day")
+    validate = _command_of(plan, "validate-aerosol-day")
+    assert timeseries[timeseries.index("--cmip-vars") + 1] == variable
+    assert cmor[cmor.index("--cmip-vars") + 1] == variable
+    assert validate[validate.index("--variables") + 1] == variable
+
+
+def test_variable_selection_drops_other_realms(case_dir, tmp_path):
+    """The runner plans only the mapping owner of each explicit selection."""
+    variable = "cSoilPools_tavg-u-hxy-lnd"
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land", "aerosol"],
+        variables=[variable],
+    )
+    assert {step.realm for step in plan.steps} == {"land"}
+    assert {step.frequency for step in plan.for_stage("cmor")} == set(
+        frequencies_for("noresm", "land")
+    )
+
+
+def test_frequency_scoped_variables_only_plan_their_report_frequency(
+    case_dir, tmp_path
+):
+    """A missing-only selection keeps the report's realm/frequency scope."""
+    variable = "cSoilPools_tavg-u-hxy-lnd"
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land"],
+        variables={"mon": [variable]},
+    )
+    assert [step.frequency for step in plan.for_stage("cmor")] == ["mon"]
+    assert [step.frequency for step in plan.for_stage("validate")] == ["mon"]
+
+
+def test_missing_only_refreshes_full_reports_without_widening_generation(
+    case_dir, tmp_path
+):
+    """Both fixed and time-varying reports cover the whole affected scope."""
+    monthly = "cSoilPools_tavg-u-hxy-lnd"
+    fixed = "mrsofc_ti-u-hxy-lnd"
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land"],
+        frequencies=["mon"],
+        variables={"mon": [monthly], "fx": [fixed]},
+        refresh_full_validation=True,
+    )
+    for key, variable in (
+        ("timeseries-land", monthly),
+        ("cmor-land-mon", monthly),
+        ("cmor-land-fx", fixed),
+    ):
+        command = _command_of(plan, key)
+        assert command[command.index("--cmip-vars") + 1] == variable
+    for key in ("validate-land-mon", "validate-land-fx"):
+        assert "--variables" not in _command_of(plan, key)
+
+
+@pytest.mark.parametrize("frequencies", [["fx"], ["mon"]])
+def test_missing_only_fx_does_not_require_a_matching_history_stream(
+    tmp_path, frequencies
+):
+    """Fixed fields are planned even when no selected time stream was written."""
+    case = tmp_path / "case"
+    (case / "lnd" / "hist").mkdir(parents=True)
+    fixed = "mrsofc_ti-u-hxy-lnd"
+    plan = _plan(
+        case,
+        tmp_path / "out",
+        realms=["land"],
+        frequencies=frequencies,
+        variables={"fx": [fixed]},
+        refresh_full_validation=True,
+    )
+    assert [step.key for step in plan.steps] == [
+        "cmor-land-fx",
+        "validate-land-fx",
+    ]
+    command = _command_of(plan, "cmor-land-fx")
+    assert command[command.index("--cmip-vars") + 1] == fixed
+    assert command[command.index("--tsdir") + 1] == str(case / "lnd" / "hist")
+    assert "--variables" not in _command_of(plan, "validate-land-fx")
+
+
+def test_explicit_fx_frequency_without_variable_selection(case_dir, tmp_path):
+    """An unfiltered fx-only request does not plan an empty time-series step."""
+    plan = _plan(case_dir, tmp_path / "out", realms=["land"], frequencies=["fx"])
+    assert [step.key for step in plan.steps] == [
+        "cmor-land-fx",
+        "validate-land-fx",
+    ]
+    assert "--cmip-vars" not in _command_of(plan, "cmor-land-fx")
+
+
+def test_fx_selection_does_not_override_excluded_fx_stage(case_dir, tmp_path):
+    """A fixed-field repair does not add a stage the caller excluded."""
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land"],
+        frequencies=["fx"],
+        stages=["cmor", "validate"],
+        variables={"fx": ["mrsofc_ti-u-hxy-lnd"]},
+    )
+    assert not plan.steps
+
+
+def test_missing_only_refresh_respects_excluded_validation_stage(case_dir, tmp_path):
+    """An explicit stage selection does not implicitly add validation."""
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land"],
+        frequencies=["mon"],
+        stages=["cmor"],
+        variables={"mon": ["cSoilPools_tavg-u-hxy-lnd"]},
+        refresh_full_validation=True,
+    )
+    assert plan.for_stage("cmor")
+    assert not plan.for_stage("validate")
+
+
 def test_steps_run_with_the_interpreter_running_the_plan(case_dir, tmp_path):
     """Every step uses this interpreter, not whatever 'python' means.
 

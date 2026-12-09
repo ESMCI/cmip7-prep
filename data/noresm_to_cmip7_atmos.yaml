@@ -80,7 +80,7 @@ variables:
   co2_tavg-p19-hxy-air: CO2
 
   co2mass_tavg-u-hm-u:
-    formula: global_2d_sum(TMCO2, area)
+    formula: global_2d_sum(TMCO2, area, area_units='sr')
     grids: [gn]
 
   evspsbl_tavg-u-hxy-lnd: QVEGT+QVEGE+QSOIL

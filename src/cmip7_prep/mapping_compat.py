@@ -286,6 +286,55 @@ def sumover_index(arr: xr.DataArray, indexlist: list, dimname: str) -> xr.DataAr
     return arr.isel({dimname: indexlist}).sum(dim=dimname)
 
 
+def select_surface_level(arr: xr.DataArray, dimname: str = "lev") -> xr.DataArray:
+    """Select the model level nearest the surface and remove its dimension."""
+    if not isinstance(arr, xr.DataArray):
+        raise TypeError(f"Expected xr.DataArray, got {type(arr).__name__}")
+    if dimname not in arr.dims:
+        raise ValueError(
+            f"Dimension '{dimname}' not found in array dimensions {list(arr.dims)}"
+        )
+
+    coordinate = arr.coords.get(dimname)
+    if coordinate is None or coordinate.ndim != 1:
+        raise ValueError(
+            f"Cannot select the surface level without a {dimname!r} coordinate"
+        )
+
+    positive = str(coordinate.attrs.get("positive", "")).strip().lower()
+    if positive == "down":
+        index = int(coordinate.argmax().item())
+    elif positive == "up":
+        index = int(coordinate.argmin().item())
+    else:
+        raise ValueError(
+            f"Cannot select the surface level because {dimname!r} has no "
+            "positive='down' or positive='up' attribute"
+        )
+    return arr.isel({dimname: index}, drop=True)
+
+
+def concat_pools(
+    *arrays: xr.DataArray,
+    source_dimension: str = "soil_pool",
+) -> xr.DataArray:
+    """Combine model soil pools using the configured dimension mapping."""
+    if not arrays:
+        raise ValueError("concat_pools requires at least one array")
+    if not all(isinstance(array, xr.DataArray) for array in arrays):
+        raise TypeError("concat_pools expected only xr.DataArray arguments")
+
+    combined = xr.concat(
+        arrays,
+        dim=xr.IndexVariable(source_dimension, range(len(arrays))),
+        coords="minimal",
+        compat="equals",
+        join="exact",
+    )
+    combined = combined.transpose(*(arrays[0].dims), source_dimension)
+    return map_multi_dimension(combined, source_dimension)
+
+
 @lru_cache(maxsize=1)
 def _load_dimension_mappings() -> dict[str, Any]:
     """Read the source-dimension grouping definitions."""
@@ -691,6 +740,8 @@ FORMULA_NAMESPACE: Dict[str, Any] = {
     "xr": xr,
     "verticalsum": verticalsum,
     "sumover_index": sumover_index,
+    "select_surface_level": select_surface_level,
+    "concat_pools": concat_pools,
     "map_multi_dimension": map_multi_dimension,
     "verticalmean": verticalmean,
     "global_2d_sum": global_2d_sum,

@@ -42,6 +42,51 @@ figures for that realm.
 --realms seaIce --frequencies day
 ```
 
+## Test or repair selected variables
+
+Pass branded CMIP7 names to narrow all three data-producing stages. The runner
+maps them to the native fields needed by time-series generation, CMORization,
+and strict validation:
+
+```bash
+--realms land aerosol \
+--frequencies mon day \
+--variables \
+  cSoilPools_tavg-u-hxy-lnd \
+  mmrbc_tavg-h2m-hxy-u
+```
+
+Existing time series are reused. Add `--stages cmor validate` when the existing
+time-series output is already known to contain the required source fields.
+Targeted selections always run their steps again and do not mark a whole
+realm/frequency step complete in `completed_steps.json`.
+Their validation reports go under `cmor/validation_reports/targeted/`, separate
+from the full reports; a later targeted validation for the same scope replaces
+the previous targeted report.
+
+## Rerun the variables a validation report found missing
+
+```bash
+--missing-only
+```
+
+The runner reads `missing_variables.csv` under the existing
+`cmor/validation_reports/` subsets, then applies the same branded-variable
+filter to generation. Each variable keeps the frequency of the report it came
+from, so a monthly miss is not regenerated for daily output. Validation
+refreshes the full report for each affected realm and frequency, including
+variables outside the repair selection. Combine it with `--realms`,
+`--frequencies`, or `--stages` when only part of the reports should be
+repaired; if `validate` is omitted from `--stages`, reports are not refreshed.
+Reports must have the same ensemble scope as the run: the same
+`--variant-label`, or no ensemble filter on either. Each realm/frequency
+directory holds only the latest full report, so validate the desired member
+again before using `--missing-only` if another member's report replaced it or
+the report's ensemble scope is unavailable.
+Use `--frequencies fx` to repair only fixed fields. These read the realm's raw
+history directory directly, without generating time series; the necessary
+history files must still be present.
+
 ## Check the output files join up
 
 Each variable's files should cover its period exactly once. This opens them and

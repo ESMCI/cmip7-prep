@@ -111,7 +111,7 @@ def _overwrite_or_resume(ts_collection, overwrite, logger):
     return resumed
 
 
-def variables_the_realm_needs(model, realm, logger, tables_root):
+def variables_the_realm_needs(model, realm, logger, tables_root, cmip_vars=None):
     """Return the native variables this realm's CMORization will read.
 
     Without this, every realm reading the same history files generates a time
@@ -143,12 +143,10 @@ def variables_the_realm_needs(model, realm, logger, tables_root):
         return None
     mapping.tables_root = Path(tables_root)
     mapping.realm = realm
-    # Every frequency, not just the ones asked for: a variable left out here is
-    # one CMORization will later fail to find, which is a far worse outcome
-    # than generating a few time series that go unused.
-    needed = sorted(
-        _collect_required_model_vars(mapping, mapping.iter_variable_names())
-    )
+    names = mapping.iter_variable_names()
+    if cmip_vars is not None:
+        names = [name for name in names if name in set(cmip_vars)]
+    needed = sorted(_collect_required_model_vars(mapping, names))
     logger.info("%s needs %d native variable(s) from %s", realm, len(needed), filename)
     return needed
 
@@ -376,6 +374,16 @@ def parse_arguments():
         ),
     )
     selection.add_argument(
+        "--cmip-vars",
+        nargs="+",
+        default=None,
+        metavar="VARIABLE",
+        help=(
+            "Generate only the native source fields needed by these branded "
+            "CMIP variable names"
+        ),
+    )
+    selection.add_argument(
         "--all-variables",
         action="store_true",
         help=(
@@ -545,8 +553,14 @@ def main():
         varlist = None
     else:
         varlist = variables_the_realm_needs(
-            args.model, args.realm, logger, args.tables_root
+            args.model, args.realm, logger, args.tables_root, args.cmip_vars
         )
+        if args.cmip_vars and not varlist:
+            logger.error(
+                "None of the requested CMIP variables are mapped for %s",
+                args.realm,
+            )
+            sys.exit(1)
 
     # Drop files GenTS cannot read time bounds from before they reach it
     unusable_files = find_unusable_files(inputdir, include_patterns, workers, logger)
