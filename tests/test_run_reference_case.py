@@ -7,6 +7,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 # pylint: disable=wrong-import-position
+import run_reference_case
 from run_reference_case import (
     completed_path,
     counts_as_done,
@@ -19,7 +20,7 @@ from run_reference_case import (
     step_label,
     step_log_dir,
 )
-from cmip7_prep.reference_run import Step
+from cmip7_prep.reference_run import Plan, Step
 
 
 class TestCountsAsDone:
@@ -210,11 +211,7 @@ class TestWhereProgressAndLogsGo:
 
 def test_missing_variables_are_read_from_selected_validation_reports(tmp_path):
     """Missing-only reruns consume the validator's persistent CSV output."""
-    report = (
-        tmp_path
-        / "validation_reports"
-        / "noresm_NorESM3-LM_land_piControl_mon"
-    )
+    report = tmp_path / "validation_reports" / "noresm_NorESM3-LM_land_piControl_mon"
     report.mkdir(parents=True)
     (report / "missing_variables.csv").write_text(
         "variable,reason\ncSoilPools_tavg-u-hxy-lnd,failed\n",
@@ -228,3 +225,54 @@ def test_missing_variables_are_read_from_selected_validation_reports(tmp_path):
         ["land"],
         ["mon"],
     ) == {"mon": ["cSoilPools_tavg-u-hxy-lnd"]}
+
+
+@pytest.mark.parametrize(
+    ("selection", "refresh"),
+    [(["--missing-only"], True), (["--variables", "some_variable"], False)],
+)
+def test_main_only_refreshes_full_reports_for_missing_only(
+    tmp_path, monkeypatch, selection, refresh
+):
+    """The CLI passes the repair mode to the planner, including on dry runs."""
+    monkeypatch.setattr(run_reference_case, "_start_run_log", lambda _: tmp_path)
+    monkeypatch.setattr(run_reference_case, "validate_cv", lambda *_: None)
+    monkeypatch.setattr(
+        run_reference_case, "source_id_for_resolution", lambda *_: "NorESM3-LM"
+    )
+    monkeypatch.setattr(
+        run_reference_case,
+        "missing_variables_from_reports",
+        lambda *_: {"mon": ["some_variable"]},
+    )
+    captured = {}
+
+    def fake_build_plan(**kwargs):
+        captured.update(kwargs)
+        return Plan(steps=[Step("validate-land-mon", "validate", "land", [])])
+
+    monkeypatch.setattr(run_reference_case, "build_plan", fake_build_plan)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_reference_case.py",
+            "--case-dir",
+            str(tmp_path),
+            "--outdir",
+            str(tmp_path / "out"),
+            "--model",
+            "noresm",
+            "--model-res",
+            "NorESM3-LM",
+            "--experiment",
+            "piControl",
+            "--data-version",
+            "v20200101",
+            "--dry-run",
+            *selection,
+        ],
+    )
+
+    run_reference_case.main()
+    assert captured["refresh_full_validation"] is refresh

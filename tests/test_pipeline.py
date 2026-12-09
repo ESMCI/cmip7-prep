@@ -6,8 +6,55 @@ import logging
 import tempfile
 from pathlib import Path
 
+import numpy as np
+import pytest
+import xarray as xr
+
 from cmip7_prep.mapping_compat import Mapping
-from cmip7_prep.pipeline import _collect_required_model_vars, _filename_contains_var
+from cmip7_prep.pipeline import (
+    _collect_required_model_vars,
+    _filename_contains_var,
+    open_native_for_cmip_vars,
+)
+
+
+@pytest.mark.parametrize(("positive", "surface_index"), [("down", 2), ("up", 0)])
+def test_open_native_preserves_vertical_attrs_for_surface_mapping(
+    tmp_path, positive, surface_index
+):
+    """Normalized CAM coordinates retain metadata needed by surface mappings."""
+    coord_attrs = {"positive": positive, "long_name": "model level"}
+    values = np.arange(6.0).reshape(1, 3, 2)
+    native = xr.Dataset(
+        {"mmr_BC": (("time", "lev", "ncol"), values)},
+        coords={
+            "time": [0],
+            "lev": ("lev", [100.0, 500.0, 1000.0], coord_attrs),
+            "ilev": ("ilev", [0.0, 300.0, 700.0, 1000.0], coord_attrs),
+        },
+    )
+    path = tmp_path / "cam.h0.mmr_BC.0001.nc"
+    native.to_netcdf(path)
+    mapping = Mapping(
+        Path(__file__).parent.parent / "data" / "noresm_to_cmip7_aerosol.yaml"
+    )
+    cmip_var = "mmrbc_tavg-h2m-hxy-u"
+
+    with xr.set_options(keep_attrs=False):
+        opened, selected = open_native_for_cmip_vars([cmip_var], [path], mapping)
+        try:
+            assert selected == [cmip_var]
+            assert opened["lev"].attrs == coord_attrs
+            assert opened["ilev"].attrs == coord_attrs
+            np.testing.assert_allclose(opened["lev"], [0.1, 0.5, 1.0])
+            np.testing.assert_allclose(opened["ilev"], [0.0, 0.3, 0.7, 1.0])
+
+            realized = mapping.realize(opened, cmip_var)
+            assert realized.dims == ("time", "ncol")
+            np.testing.assert_array_equal(realized.values, values[:, surface_index, :])
+        finally:
+            opened.close()
+
 
 # ---------------------------------------------------------------------------
 # _filename_contains_var

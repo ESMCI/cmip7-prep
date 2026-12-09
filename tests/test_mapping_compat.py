@@ -232,10 +232,10 @@ def test_dict_style_sources_model_var():
     """
     yaml_str = """
 variables:
-tas:
-    sources:
-    - {model_var: TS, scale: 10.0}
-    table: CMIP7_atmos
+    tas:
+        sources:
+        - {model_var: TS, scale: 10.0}
+        table: CMIP7_atmos
 """
     with tempfile.NamedTemporaryFile("w+", suffix=".yaml", delete=True) as tmp:
         tmp.write(yaml_str)

@@ -28,6 +28,7 @@ from validate_cmor_output import (
     summarize_dimension_inventory,
 )
 from build_validation_html import build_site_data, collect_reports
+from run_reference_case import missing_variables_from_reports
 
 
 def test_resolve_cmip_root_accepts_parent(tmp_path):
@@ -379,6 +380,69 @@ def test_default_report_dir_separates_source_ids(tmp_path):
 
     assert lm_dir != mm_dir
     assert "NorESM3-LM" in lm_dir.name
+
+
+def test_targeted_validation_preserves_full_report_for_missing_only(
+    tmp_path, monkeypatch
+):
+    """Repairing one variable cannot erase another from the full report."""
+    first = "mmrbc_tavg-h2m-hxy-u"
+    second = "mmrdust_tavg-h2m-hxy-u"
+    cmip_root = tmp_path / "CMIP7"
+    (cmip_root / "CMIP").mkdir(parents=True)
+    monkeypatch.setattr(
+        validate_cmor_output, "get_requested_variables", lambda *_: [first, second]
+    )
+    arguments = [
+        "validate_cmor_output.py",
+        "--model",
+        "noresm",
+        "--source-id",
+        "NorESM3-LM",
+        "--realm",
+        "aerosol",
+        "--frequency",
+        "mon",
+        "--root-output-path",
+        str(tmp_path),
+    ]
+    monkeypatch.setattr(sys, "argv", arguments)
+    assert validate_cmor_output.main() == 0
+
+    report = tmp_path / "validation_reports" / "noresm_NorESM3-LM_aerosol_piControl_mon"
+    full_summary = (report / "validation_summary.json").read_text(encoding="utf-8")
+    assert missing_variables_from_reports(
+        tmp_path, "noresm", "NorESM3-LM", "piControl", ["aerosol"], ["mon"]
+    ) == {"mon": [first, second]}
+
+    output = (
+        cmip_root
+        / "CMIP/NCC/NorESM3-LM/piControl/r1i1p1f1/glb/mon"
+        / "mmrbc/tavg-h2m-hxy-u/gr/produced.nc"
+    )
+    output.parent.mkdir(parents=True)
+    xr.Dataset({"mmrbc": (("time",), [1.0])}).to_netcdf(output)
+    monkeypatch.setattr(sys, "argv", arguments + ["--variables", first])
+    assert validate_cmor_output.main() == 0
+
+    targeted = report.parent / "targeted" / report.name
+    targeted_summary = json.loads(
+        (targeted / "validation_summary.json").read_text(encoding="utf-8")
+    )
+    assert targeted_summary["produced_variables"] == [first]
+    assert targeted_summary["expected_but_not_produced"] == []
+    assert (report / "validation_summary.json").read_text(
+        encoding="utf-8"
+    ) == full_summary
+    assert missing_variables_from_reports(
+        tmp_path, "noresm", "NorESM3-LM", "piControl", ["aerosol"], ["mon"]
+    ) == {"mon": [first, second]}
+
+    monkeypatch.setattr(sys, "argv", arguments)
+    assert validate_cmor_output.main() == 0
+    assert missing_variables_from_reports(
+        tmp_path, "noresm", "NorESM3-LM", "piControl", ["aerosol"], ["mon"]
+    ) == {"mon": [second]}
 
 
 def test_validation_site_data_carries_realm_ownership_categories():

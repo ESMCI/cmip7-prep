@@ -563,7 +563,9 @@ def test_variable_selection_drops_other_realms(case_dir, tmp_path):
     )
 
 
-def test_frequency_scoped_variables_only_plan_their_report_frequency(case_dir, tmp_path):
+def test_frequency_scoped_variables_only_plan_their_report_frequency(
+    case_dir, tmp_path
+):
     """A missing-only selection keeps the report's realm/frequency scope."""
     variable = "cSoilPools_tavg-u-hxy-lnd"
     plan = _plan(
@@ -574,6 +576,46 @@ def test_frequency_scoped_variables_only_plan_their_report_frequency(case_dir, t
     )
     assert [step.frequency for step in plan.for_stage("cmor")] == ["mon"]
     assert [step.frequency for step in plan.for_stage("validate")] == ["mon"]
+
+
+def test_missing_only_refreshes_full_reports_without_widening_generation(
+    case_dir, tmp_path
+):
+    """Both fixed and time-varying reports cover the whole affected scope."""
+    monthly = "cSoilPools_tavg-u-hxy-lnd"
+    fixed = "mrsofc_ti-u-hxy-lnd"
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land"],
+        frequencies=["mon"],
+        variables={"mon": [monthly], "fx": [fixed]},
+        refresh_full_validation=True,
+    )
+    for key, variable in (
+        ("timeseries-land", monthly),
+        ("cmor-land-mon", monthly),
+        ("cmor-land-fx", fixed),
+    ):
+        command = _command_of(plan, key)
+        assert command[command.index("--cmip-vars") + 1] == variable
+    for key in ("validate-land-mon", "validate-land-fx"):
+        assert "--variables" not in _command_of(plan, key)
+
+
+def test_missing_only_refresh_respects_excluded_validation_stage(case_dir, tmp_path):
+    """An explicit stage selection does not implicitly add validation."""
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["land"],
+        frequencies=["mon"],
+        stages=["cmor"],
+        variables={"mon": ["cSoilPools_tavg-u-hxy-lnd"]},
+        refresh_full_validation=True,
+    )
+    assert plan.for_stage("cmor")
+    assert not plan.for_stage("validate")
 
 
 def test_steps_run_with_the_interpreter_running_the_plan(case_dir, tmp_path):

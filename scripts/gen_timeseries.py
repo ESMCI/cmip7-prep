@@ -111,9 +111,7 @@ def _overwrite_or_resume(ts_collection, overwrite, logger):
     return resumed
 
 
-def variables_the_realm_needs(
-    model, realm, logger, tables_root, cmip_vars=None
-):
+def variables_the_realm_needs(model, realm, logger, tables_root, cmip_vars=None):
     """Return the native variables this realm's CMORization will read.
 
     Without this, every realm reading the same history files generates a time

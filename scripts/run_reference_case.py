@@ -157,7 +157,8 @@ def parse_arguments():
         action="store_true",
         help=(
             "Read missing_variables.csv from prior validation reports in the "
-            "output tree and rerun only those branded variables"
+            "output tree and rerun only those branded variables; when validation "
+            "is selected, refresh the full reports for affected scopes"
         ),
     )
     selection.add_argument(
@@ -664,9 +665,7 @@ def main():
             logger.error("%s", exc)
             sys.exit(2)
         if not variables:
-            logger.info(
-                "The selected validation reports contain no missing variables"
-            )
+            logger.info("The selected validation reports contain no missing variables")
             return
 
     try:
@@ -691,6 +690,7 @@ def main():
             variant_label=args.variant_label,
             tables_root=args.tables_root,
             variables=variables,
+            refresh_full_validation=args.missing_only,
             scripts_dir=_LOCAL_PATH,
         )
     except ValueError as exc:

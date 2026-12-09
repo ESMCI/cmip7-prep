@@ -60,6 +60,9 @@ Existing time series are reused. Add `--stages cmor validate` when the existing
 time-series output is already known to contain the required source fields.
 Targeted selections always run their steps again and do not mark a whole
 realm/frequency step complete in `completed_steps.json`.
+Their validation reports go under `cmor/validation_reports/targeted/`, separate
+from the full reports; a later targeted validation for the same scope replaces
+the previous targeted report.
 
 ## Rerun the variables a validation report found missing
 
@@ -69,10 +72,12 @@ realm/frequency step complete in `completed_steps.json`.
 
 The runner reads `missing_variables.csv` under the existing
 `cmor/validation_reports/` subsets, then applies the same branded-variable
-filter. Each variable keeps the frequency of the report it came from, so a
-monthly miss is not regenerated for daily output. Combine it with `--realms`,
+filter to generation. Each variable keeps the frequency of the report it came
+from, so a monthly miss is not regenerated for daily output. Validation
+refreshes the full report for each affected realm and frequency, including
+variables outside the repair selection. Combine it with `--realms`,
 `--frequencies`, or `--stages` when only part of the reports should be
-repaired.
+repaired; if `validate` is omitted from `--stages`, reports are not refreshed.
 
 ## Check the output files join up
 

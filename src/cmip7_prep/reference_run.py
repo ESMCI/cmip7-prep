@@ -225,6 +225,7 @@ def build_plan(
     html: bool = False,
     max_plots: int | None = None,
     variables: Sequence[str] | TMapping[str, Sequence[str]] | None = None,
+    refresh_full_validation: bool = False,
     scripts_dir: os.PathLike | str = "scripts",
 ) -> Plan:
     """Return the full plan for one reference-case run.
@@ -249,6 +250,9 @@ def build_plan(
     ``plots`` and ``html`` ask validation for figures and a browsable index of
     them, which is how a person judges whether the output is sensible rather
     than merely complete.
+
+    ``refresh_full_validation`` validates all variables in each selected
+    realm and frequency, even when generation is limited by ``variables``.
 
     ``years`` is passed through to gen_timeseries.py as ``--years-spec`` and so
     uses its format, ``first:last:increment``.
@@ -405,7 +409,7 @@ def build_plan(
                     html=html,
                     max_plots=max_plots,
                     source_id=source_id_for_resolution(model, model_res),
-                    variables=fx_variables,
+                    variables=None if refresh_full_validation else fx_variables,
                 )
             )
 
@@ -445,7 +449,11 @@ def build_plan(
                         plots=plots,
                         html=html,
                         max_plots=max_plots,
-                        variables=variables_by_frequency[frequency],
+                        variables=(
+                            None
+                            if refresh_full_validation
+                            else variables_by_frequency[frequency]
+                        ),
                     )
                 )
 

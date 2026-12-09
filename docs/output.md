@@ -46,8 +46,13 @@ version, giving the version, the date and whatever `--data-version-note` said.
 ### The validation reports
 
 These live under `cmor/validation_reports/`. Each realm and frequency gets its
-own directory, named `<model>_<realm>_<experiment>_<frequency>`, and one index
-covers them all.
+own directory, named `<model>_<source-id>_<realm>_<experiment>_<frequency>`,
+and one index covers them all.
+
+Validation restricted with `--variables` writes instead under
+`validation_reports/targeted/`, with its own optional HTML index. It does not
+change the full reports used by `--missing-only`. An explicit validator
+`--report-dir` overrides these default locations.
 
 | file | holds |
 |---|---|
