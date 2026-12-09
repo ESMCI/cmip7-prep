@@ -445,6 +445,7 @@ details.subset > summary {
 .issue-list .reason { color: var(--muted); font-size: 0.85rem; display: block; }
 code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.85em; }
 .scopeline { color: var(--muted); font-size: 0.85rem; margin-top: 0.25rem; word-break: break-all; }
+.note { color: var(--muted); margin: 0 0 0.75rem 0; }
 .filters { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: flex-end; }
 .filters label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.8rem; color: var(--muted); }
 .filters select, .filters input {
@@ -554,17 +555,18 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
   <span class="meta" id="site-meta"></span>
 </header>
 <nav class="tabs">
-  <button id="tab-overview" class="active">Overview</button>
-  <button id="tab-run">Run</button>
+  <button id="tab-run" class="active">Run</button>
+  <button id="tab-overview">Overview</button>
   <button id="tab-browse">Browse</button>
 </nav>
 
-<section id="view-overview">
+<section id="view-run"></section>
+
+<section id="view-overview" hidden>
+  <p class="note">These reports cover every file in the output, for all the years run so far.</p>
   <div class="panel table-wrap" id="overview-table"></div>
   <div id="overview-subsets"></div>
 </section>
-
-<section id="view-run" hidden></section>
 
 <section id="view-browse" hidden>
   <div class="panel filters" id="browse-filters"></div>
@@ -1024,13 +1026,14 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       counts.warned + " with warnings, " + counts.failed + " failed";
   }
 
+  function runPeriod(run) { return run.period ? "Years " + run.period : "Every year present"; }
+
   function runPanel(run) {
     var steps = run.steps || [];
     var seconds = steps.reduce(function (sum, step) { return sum + (step.seconds || 0); }, 0);
     var workerTotal = steps.reduce(function (sum, step) { return sum + workerSeconds(step); }, 0);
     var panel = el("div", { "class": "panel run" });
-    var title = [run.period ? "Years " + run.period : "Every year present", run.experiment, run.case]
-      .filter(Boolean).join(" · ");
+    var title = [runPeriod(run), run.experiment, run.case].filter(Boolean).join(" · ");
     panel.appendChild(el("h2", { text: title }));
     panel.appendChild(el("p", { text: tally(steps) + ". " + duration(seconds) + " in all, " + hours(workerTotal) + " worker hours." }));
     panel.appendChild(el("div", { "class": "scopeline", text: "Case: " + (run.case_dir || "unknown") }));
@@ -1078,7 +1081,26 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       container.appendChild(el("div", { "class": "panel empty", text: "No run report found. run_reference_case.py writes one for each period it is run over." }));
       return;
     }
-    runs.forEach(function (run) { container.appendChild(runPanel(run)); });
+    var panels = runs.map(function (run, index) {
+      var panel = runPanel(run);
+      panel.id = "run-" + index;
+      return panel;
+    });
+    // A run's panel is longer than the window, so the runs are listed first.
+    if (runs.length > 1) {
+      var links = el("p", {}, [document.createTextNode(runs.length + " runs are on this page: ")]);
+      runs.forEach(function (run, index) {
+        var link = el("a", { href: "#run-" + index, text: runPeriod(run) });
+        link.addEventListener("click", function (event) {
+          event.preventDefault();
+          panels[index].scrollIntoView();
+        });
+        if (index > 0) { links.appendChild(document.createTextNode(" · ")); }
+        links.appendChild(link);
+      });
+      container.appendChild(el("div", { "class": "panel run" }, [links]));
+    }
+    panels.forEach(function (panel) { container.appendChild(panel); });
   }
 
   /* ---------------- Browse ---------------- */
@@ -1255,7 +1277,7 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
 
   /* ---------------- Tabs and init ---------------- */
 
-  var TABS = ["overview", "run", "browse"];
+  var TABS = ["run", "overview", "browse"];
   function showTab(name) {
     TABS.forEach(function (tab) {
       document.getElementById("view-" + tab).hidden = tab !== name;
