@@ -207,10 +207,9 @@ def open_native_for_cmip_vars(
             selected, parallel, use_cftime=use_cftime, **open_kwargs
         )
 
-    if "lev" in ds:
-        ds["lev"] = ds["lev"] / 1000
-    if "ilev" in ds:
-        ds["ilev"] = ds["ilev"] / 1000
+    for coord in ("lev", "ilev"):
+        if coord in ds:
+            ds[coord] = (ds[coord] / 1000).assign_attrs(ds[coord].attrs)
 
     logger.debug("Returning from open_native_for_cmip_vars")
     return ds, new_cmip_vars

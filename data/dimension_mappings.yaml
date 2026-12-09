@@ -18,3 +18,10 @@ fates_levlanduse:
     pastures: [3, 4]
     crops: [5]
     urban: []
+soil_pool:
+  target_dimension: soilpools
+  source_size: 3
+  groups:
+    active: [1]
+    passive: [2]
+    slow: [3]

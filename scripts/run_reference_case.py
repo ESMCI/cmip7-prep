@@ -28,6 +28,7 @@ invoked with --strict, so a missing variable or a CMOR log error fails the run.
 """
 
 import argparse
+import csv
 import json
 import logging
 import datetime
@@ -58,7 +59,9 @@ from cmip7_prep.reference_run import (
     Plan,
     Step,
     build_plan,
+    realms_for,
     record_data_version,
+    source_id_for_resolution,
 )
 from build_validation_html import build_site
 
@@ -143,6 +146,26 @@ def parse_arguments():
         default=None,
         metavar="FREQ",
         help="Frequencies to process (default: every frequency each realm declares)",
+    )
+    selection.add_argument(
+        "--variables",
+        nargs="+",
+        default=None,
+        metavar="VARIABLE",
+        help=(
+            "Only generate, CMORize and validate these branded CMIP7 variable "
+            "names. The selection is applied per realm and frequency."
+        ),
+    )
+    selection.add_argument(
+        "--missing-only",
+        action="store_true",
+        help=(
+            "Read missing_variables.csv from prior validation reports in the "
+            "output tree with the same ensemble scope and rerun only those "
+            "branded variables; when validation is selected, refresh the full "
+            "reports for affected scopes"
+        ),
     )
     selection.add_argument(
         "--years",
@@ -396,6 +419,71 @@ def record_completed(path: Path, done: set[str]) -> None:
         path.write_text(json.dumps(sorted(done), indent=2) + "\n", encoding="utf-8")
     except OSError as exc:
         logger.warning("Could not record progress in %s: %s", path, exc)
+
+
+def missing_variables_from_reports(
+    cmor_root: Path,
+    model: str,
+    source_id: str,
+    experiment: str,
+    realms: list[str] | None = None,
+    frequencies: list[str] | None = None,
+    variant_label: str | None = None,
+) -> dict[str, list[str]]:
+    """Return missing variables from reports matching the requested ensemble."""
+    wanted_realms = set(realms or realms_for(model))
+    missing: dict[str, list[str]] = {}
+    found_reports = 0
+    report_root = cmor_root / "validation_reports"
+    for realm in sorted(wanted_realms):
+        for report in sorted(
+            report_root.glob(f"{model}_{source_id}_{realm}_{experiment}_*")
+        ):
+            frequency = report.name.rsplit("_", 1)[-1]
+            if frequencies and frequency not in frequencies:
+                continue
+            path = report / "missing_variables.csv"
+            if not path.is_file():
+                continue
+            summary_path = report / "validation_summary.json"
+            try:
+                summary = json.loads(summary_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ValueError(
+                    f"Cannot determine ensemble scope from {summary_path}: {exc}. "
+                    "Rerun full validation for the requested ensemble."
+                ) from exc
+            scope = summary.get("scope") if isinstance(summary, dict) else None
+            if (
+                not isinstance(scope, dict)
+                or "ensemble_member" not in scope
+                or (
+                    scope["ensemble_member"] is not None
+                    and not isinstance(scope["ensemble_member"], str)
+                )
+            ):
+                raise ValueError(
+                    f"Missing or invalid ensemble scope in {summary_path}. "
+                    "Rerun full validation for the requested ensemble."
+                )
+            if scope["ensemble_member"] != variant_label:
+                raise ValueError(
+                    f"Ensemble scope mismatch in {summary_path}: "
+                    f"report has {scope['ensemble_member']!r}, requested "
+                    f"{variant_label!r} (None means all members). "
+                    "Rerun full validation for the requested ensemble."
+                )
+            found_reports += 1
+            with path.open(newline="", encoding="utf-8") as handle:
+                for row in csv.DictReader(handle):
+                    if row.get("variable"):
+                        missing.setdefault(frequency, [])
+                        if row["variable"] not in missing[frequency]:
+                            missing[frequency].append(row["variable"])
+    if not found_reports:
+        scope = f"{cmor_root}/validation_reports"
+        raise ValueError(f"No validation reports with missing-variable CSVs in {scope}")
+    return {frequency: sorted(names) for frequency, names in sorted(missing.items())}
 
 
 # The run report is written beside the validation reports, in the directory
@@ -740,6 +828,28 @@ def main():
     except (ValueError, KeyError, FileNotFoundError) as exc:
         logger.error("%s", exc)
         sys.exit(2)
+    if args.variables and args.missing_only:
+        logger.error("--variables and --missing-only cannot be used together")
+        sys.exit(2)
+
+    variables = args.variables
+    if args.missing_only:
+        try:
+            variables = missing_variables_from_reports(
+                Path(args.outdir) / "cmor",
+                args.model,
+                source_id_for_resolution(args.model, args.model_res),
+                args.experiment,
+                args.realms,
+                args.frequencies,
+                args.variant_label,
+            )
+        except ValueError as exc:
+            logger.error("%s", exc)
+            sys.exit(2)
+        if not variables:
+            logger.info("The selected validation reports contain no missing variables")
+            return
 
     try:
         plan = build_plan(
@@ -762,6 +872,8 @@ def main():
             max_plots=args.max_plots,
             variant_label=args.variant_label,
             tables_root=args.tables_root,
+            variables=variables,
+            refresh_full_validation=args.missing_only,
             scripts_dir=_LOCAL_PATH,
         )
     except ValueError as exc:
@@ -795,8 +907,9 @@ def main():
     log_dir = step_log_dir(outdir, tag)
     log_dir.mkdir(parents=True, exist_ok=True)
     completed_file = completed_path(outdir, tag)
-    completed = read_completed(completed_file)
-    if args.force:
+    targeted = variables is not None
+    completed = set() if targeted else read_completed(completed_file)
+    if args.force and not targeted:
         # --force reruns the steps in this plan, so only their keys are
         # dropped.  Forcing one realm leaves the record of every other realm
         # intact, and a later run still skips those.
@@ -848,10 +961,12 @@ def main():
         record_run_report(report_file, report)
 
         if counts_as_done(step.stage, outcome["returncode"]):
-            completed.add(step.key)
-            # Written after every step, so an interrupted run still knows what
-            # it finished.
-            record_completed(completed_file, completed)
+            if not targeted:
+                completed.add(step.key)
+                # Written after every step, so an interrupted run still knows
+                # what it finished. A targeted repair must not mark the full
+                # realm/frequency step complete.
+                record_completed(completed_file, completed)
 
         # Decided separately from recording.
         if should_stop(step.stage, outcome["returncode"], args.keep_going):

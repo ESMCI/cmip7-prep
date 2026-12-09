@@ -1266,7 +1266,7 @@ class CmorSession(
             "standard_hybrid_sigma",
             "alevel",
             "alev",
-        } or "lev" in var_dims:
+        }:
             if (self.primarytable or "").lower() not in {
                 "atmos",
                 "atmoschem",
@@ -1521,6 +1521,13 @@ class CmorSession(
         elif "nc" in var_dims:
             iceband_id = self._define_iceband(ds)
 
+        if "lev" in var_dims and alev_id is None:
+            raise ValueError(
+                f"Variable '{var_name}' still has a 'lev' dimension but its CMIP "
+                "definition does not request a hybrid-sigma axis. Reduce or select "
+                "the model level before writing."
+            )
+
         # -------------------------
         # Map dimension names to axis IDs
         # -------------------------
@@ -1542,6 +1549,16 @@ class CmorSession(
                 table_entry="landuse",
                 units="",
                 coord_vals=ds["landuse"].values.tolist(),
+            )
+
+        soilpools_id = None
+        if "soilpools" in var_dims:
+            if "soilpools" not in ds.coords:
+                raise ValueError("soilpools requires soil-pool coordinate labels")
+            soilpools_id = cmor.axis(
+                table_entry="soilpools",
+                units="",
+                coord_vals=ds["soilpools"].values.tolist(),
             )
 
         dim_to_axis = {
@@ -1566,6 +1583,7 @@ class CmorSession(
             "fates_levfuel": funcax_id,
             "vegtype": vegtype_id,
             "landuse": landuse_id,
+            "soilpools": soilpools_id,
             "nc": iceband_id,
         }
         axes_ids = []
