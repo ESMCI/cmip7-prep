@@ -63,7 +63,7 @@ from cmip7_prep.reference_run import (
     record_data_version,
     source_id_for_resolution,
 )
-from build_validation_html import build_site
+from cmip7_prep.build_validation_html import build_site
 
 logger = logging.getLogger("run_reference_case")
 

@@ -21,8 +21,8 @@ import shlex
 import sys
 from pathlib import Path
 
-from build_validation_html import build_site
-from run_reference_case import (
+from cmip7_prep.build_validation_html import build_site
+from cmip7_prep.cli.run_reference_case import (
     NOTED_OUTCOMES,
     NOTHING_TO_WRITE,
     OUTCOME_REMARKS,
