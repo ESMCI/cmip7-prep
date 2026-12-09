@@ -283,6 +283,8 @@ def test_main_only_refreshes_full_reports_for_missing_only(
 
     run_reference_case.main()
     assert captured["refresh_full_validation"] is refresh
+
+
 def _run_arguments(tmp_path):
     """Return the arguments the run report reads from the command line."""
     return argparse.Namespace(
@@ -298,18 +300,21 @@ def _run_arguments(tmp_path):
     )
 
 
-"""Tests for the record of a run that index.html shows."""
+# Tests for the record of a run that index.html shows.
+
 
 def test_it_is_beside_the_validation_reports(tmp_path):
     """The index page is built from that directory."""
     path = run_report_path(tmp_path / "cmor", "1-50")
     assert path == tmp_path / "cmor" / "validation_reports" / "run_report_1-50.json"
 
+
 def test_each_period_has_its_own(tmp_path):
     """Years 51-100 must not replace the report of years 1-50."""
     root = tmp_path / "cmor"
     assert run_report_path(root, "1-50") != run_report_path(root, "51-100")
     assert run_report_path(root, None).name == "run_report.json"
+
 
 def test_it_names_the_case_and_how_the_run_was_started(tmp_path):
     """The case is named by its directory, and the command is kept."""
@@ -323,6 +328,7 @@ def test_it_names_the_case_and_how_the_run_was_started(tmp_path):
     assert len(report["invocations"]) == 1
     assert report["invocations"][0]["finished"] is None
 
+
 def test_a_repeated_run_keeps_the_earlier_steps(tmp_path):
     """Repairing one realm must not lose the times of the others."""
     path = run_report_path(tmp_path / "cmor", "1-50")
@@ -335,6 +341,7 @@ def test_a_repeated_run_keeps_the_earlier_steps(tmp_path):
     assert [step["key"] for step in second["steps"]] == ["cmor-atmos-mon"]
     assert len(second["invocations"]) == 2
 
+
 def test_a_step_run_again_replaces_its_earlier_result():
     """The report holds one result for each step, the latest."""
     report = {"steps": [{"key": "a", "seconds": 1.0}, {"key": "b", "seconds": 2.0}]}
@@ -345,9 +352,11 @@ def test_a_step_run_again_replaces_its_earlier_result():
     assert [step["key"] for step in report["steps"]] == ["a", "b", "c"]
     assert report["steps"][0]["seconds"] == 5.0
 
+
 def test_a_missing_report_is_not_an_error(tmp_path):
     """A first run has no report yet."""
     assert read_run_report(tmp_path / "run_report.json") == {}
+
 
 def test_the_end_of_a_step_log_is_kept(tmp_path):
     """A reader of the page may not be able to open the log itself."""

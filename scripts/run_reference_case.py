@@ -454,6 +454,8 @@ def missing_variables_from_reports(
         scope = f"{cmor_root}/validation_reports"
         raise ValueError(f"No validation reports with missing-variable CSVs in {scope}")
     return {frequency: sorted(names) for frequency, names in sorted(missing.items())}
+
+
 # The run report is written beside the validation reports, in the directory
 # index.html is built from.  Each period has its own, like its record of
 # finished steps.

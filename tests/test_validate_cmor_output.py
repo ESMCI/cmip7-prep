@@ -35,6 +35,7 @@ from build_validation_html import (
 )
 from run_reference_case import missing_variables_from_reports
 
+
 def test_resolve_cmip_root_accepts_parent(tmp_path):
     """A parent directory containing CMIP7/CMIP resolves to CMIP7."""
     cmip_root = tmp_path / "CMIP7" / "CMIP"
