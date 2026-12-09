@@ -1,5 +1,6 @@
 """Tests for scripts/run_reference_case.py."""
 
+import argparse
 import os
 import sys
 
@@ -9,14 +10,20 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 # pylint: disable=wrong-import-position
 import run_reference_case
 from run_reference_case import (
+    add_step_to_report,
     completed_path,
     counts_as_done,
+    log_tail,
     outcome_label,
     period_tag,
     read_completed,
+    read_run_report,
     record_completed,
     missing_variables_from_reports,
+    record_run_report,
+    run_report_path,
     should_stop,
+    start_run_report,
     step_label,
     step_log_dir,
 )
@@ -104,9 +111,9 @@ class TestOutcomeLabel:
         case never wrote it."""
         assert outcome_label("timeseries", 4) == "warning"
 
-    def test_a_cmor_step_with_nothing_to_write_is_a_warning(self):
+    def test_a_cmor_step_with_nothing_to_write_is_ok(self):
         """The data request asks for nothing this realm and frequency has."""
-        assert outcome_label("cmor", 5) == "warning"
+        assert outcome_label("cmor", 5) == "ok"
 
     def test_a_cmor_step_that_wrote_none_of_its_variables_fails(self):
         """Exit 1 means every variable it tried broke, which is not a warning."""
@@ -144,9 +151,9 @@ class TestShouldStop:
         """The time-dependent steps after it read the time series, not fx."""
         assert should_stop("fx", 1, keep_going=False) is False
 
-    def test_an_fx_step_with_nothing_to_write_is_a_warning(self):
+    def test_an_fx_step_with_nothing_to_write_is_ok(self):
         """A realm whose mapping has no time-invariant variables."""
-        assert outcome_label("fx", 5) == "warning"
+        assert outcome_label("fx", 5) == "ok"
         assert counts_as_done("fx", 5) is True
 
     def test_a_failed_fx_step_is_reported_and_rerun(self):
@@ -276,3 +283,76 @@ def test_main_only_refreshes_full_reports_for_missing_only(
 
     run_reference_case.main()
     assert captured["refresh_full_validation"] is refresh
+def _run_arguments(tmp_path):
+    """Return the arguments the run report reads from the command line."""
+    return argparse.Namespace(
+        case_dir=str(tmp_path / "archive" / "mycase"),
+        outdir=str(tmp_path / "out"),
+        model="noresm",
+        model_res="NorESM3-LM",
+        experiment="piControl",
+        data_version="v20261201",
+        variant_label="r1i1p1f1",
+        ts_workers=8,
+        cmor_workers=4,
+    )
+
+
+"""Tests for the record of a run that index.html shows."""
+
+def test_it_is_beside_the_validation_reports(tmp_path):
+    """The index page is built from that directory."""
+    path = run_report_path(tmp_path / "cmor", "1-50")
+    assert path == tmp_path / "cmor" / "validation_reports" / "run_report_1-50.json"
+
+def test_each_period_has_its_own(tmp_path):
+    """Years 51-100 must not replace the report of years 1-50."""
+    root = tmp_path / "cmor"
+    assert run_report_path(root, "1-50") != run_report_path(root, "51-100")
+    assert run_report_path(root, None).name == "run_report.json"
+
+def test_it_names_the_case_and_how_the_run_was_started(tmp_path):
+    """The case is named by its directory, and the command is kept."""
+    path = run_report_path(tmp_path / "cmor", "1-50")
+    report = start_run_report(path, _run_arguments(tmp_path), "1-50", ["skipped"])
+
+    assert report["case"] == "mycase"
+    assert report["period"] == "1-50"
+    assert report["cmor_workers"] == 4
+    assert report["skipped"] == ["skipped"]
+    assert len(report["invocations"]) == 1
+    assert report["invocations"][0]["finished"] is None
+
+def test_a_repeated_run_keeps_the_earlier_steps(tmp_path):
+    """Repairing one realm must not lose the times of the others."""
+    path = run_report_path(tmp_path / "cmor", "1-50")
+    first = start_run_report(path, _run_arguments(tmp_path), "1-50", [])
+    add_step_to_report(first, {"key": "cmor-atmos-mon", "seconds": 10.0})
+    record_run_report(path, first)
+
+    second = start_run_report(path, _run_arguments(tmp_path), "1-50", [])
+
+    assert [step["key"] for step in second["steps"]] == ["cmor-atmos-mon"]
+    assert len(second["invocations"]) == 2
+
+def test_a_step_run_again_replaces_its_earlier_result():
+    """The report holds one result for each step, the latest."""
+    report = {"steps": [{"key": "a", "seconds": 1.0}, {"key": "b", "seconds": 2.0}]}
+
+    add_step_to_report(report, {"key": "a", "seconds": 5.0})
+    add_step_to_report(report, {"key": "c", "seconds": 3.0})
+
+    assert [step["key"] for step in report["steps"]] == ["a", "b", "c"]
+    assert report["steps"][0]["seconds"] == 5.0
+
+def test_a_missing_report_is_not_an_error(tmp_path):
+    """A first run has no report yet."""
+    assert read_run_report(tmp_path / "run_report.json") == {}
+
+def test_the_end_of_a_step_log_is_kept(tmp_path):
+    """A reader of the page may not be able to open the log itself."""
+    log = tmp_path / "step.log"
+    log.write_text("\n".join(f"line {number}" for number in range(100)))
+
+    assert log_tail(log, 3) == ["line 97", "line 98", "line 99"]
+    assert log_tail(tmp_path / "absent.log") == []

@@ -102,7 +102,8 @@ tail -f ~/reference_run.log
 
 `--html`
 : Have validation rebuild the browsable index covering every realm validated so
-  far.
+  far. The index also shows the run: each step's result, time and workers, and
+  the command it was started with.
 
 ## Doing less than everything
 

@@ -57,6 +57,7 @@ change the full reports used by `--missing-only`. An explicit validator
 | file | holds |
 |---|---|
 | `index.html` | the browsable index, covering every realm and frequency validated so far |
+| `run_report_<years>.json` | each step of a run over those years: its result, time, workers and command |
 | `validation_summary.md` | the counts, and the variables behind each count |
 | `validation_summary.json` | the same content, for a machine to read |
 | `missing_variables.csv` | the variables the data request asked for that were not produced |
@@ -65,8 +66,8 @@ change the full reports used by `--missing-only`. An explicit validator
 | `redundant_files.csv` | files whose period another file already covers |
 | `plots/` | the time series, map and zonal plots, when plotting was asked for |
 
-`index.html` sits at the top of `validation_reports/` and the rest sit inside
-each subset directory.
+`index.html` and the run reports sit at the top of `validation_reports/` and
+the rest sit inside each subset directory.
 
 ### The run logs
 
@@ -187,7 +188,9 @@ REFERENCE CASE RUN
 The four labels mean different things, and only one of them needs chasing:
 
 `ok`
-: The step did what it was asked.
+: The step did what it was asked. `ok, nothing to write` is a CMOR step for a
+  realm and frequency with no requested variable that is mapped. That is all
+  there was to do, and a resume skips the step.
 
 `warning`
 : A time series step found no output for a frequency the realm declares,
@@ -225,3 +228,19 @@ For the browsable version, open
 `<outdir>/cmor/validation_reports/index.html` in a browser. It needs no web
 server, covers every realm and frequency validated so far, and has filters for
 experiment, frequency, realm, status and variable.
+
+Its Run tab shows the run itself, for a reader who cannot open the logs. It
+gives the time and worker hours of each stage, a count of the problems
+validation reported, and every step with its result, workers and time. A failed
+step also shows the last lines of its log. The command the run was started with
+is shown once, at the end. The tab is drawn from
+`run_report_<years>.json`, which `run_reference_case.py` writes after every
+step whether or not `--html` is given.
+
+A run made before `run_reference_case.py` wrote run reports has none. Its
+`logs/run.log` holds the same facts except the command the run was started
+with. This builds the run reports from that file and rebuilds `index.html`:
+
+```bash
+python scripts/run_report_from_log.py --outdir <outdir>
+```

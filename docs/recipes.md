@@ -132,6 +132,44 @@ python validate_cmor_output.py \
   --strict --plot-timeseries --plot-maps --html
 ```
 
+## A run made in several cases
+
+A run may be made in several cases, each started from the end of the one
+before. The parent of such a run is the parent of its first case, and the
+branch attributes of every case's output come from that first case.
+
+For `noresm` the first case is found from `--case-dir`. A case carries on the
+case it started from when it starts on the date it was started from and the two
+case names agree up to their first full stop. So
+`nHistGHGGaxg.LM.nor30b29a.r1i1p1f1.026.20261118` carries on
+`nHistGHGGaxg.LM.nor30b28.r1i1p1f1.010.20261030`. Each earlier case has to be
+archived beside the one that started from it.
+
+When that rule does not find the right case, name it to `cmor_driver.py`:
+
+```bash
+--first-case-dir <the archived case directory of the first case>
+```
+
+For `cesm` the first case is `--case-dir` unless `--first-case-dir` names
+another.
+
+## Correct the branch attributes of output already written
+
+`branch_time_in_parent`, `branch_time_in_child` and `parent_time_units` are in
+each file's header, so they can be corrected without CMORizing again. This
+reports the files whose attributes differ from what `cmor_driver.py` would
+write, and changes nothing:
+
+```bash
+python scripts/fix_branch_attributes.py --model noresm \
+  --case-dir <the archived case directory> --outdir <outdir>
+```
+
+Add `--apply` to rewrite the three attributes in those files. The data is not
+touched. Run it as a user who may write to the files, and before the files are
+published.
+
 ## Publish the validation reports
 
 The `validation_reports/` directory is self-contained, so it can be copied
