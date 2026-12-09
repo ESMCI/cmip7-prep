@@ -824,6 +824,7 @@ def write_yaml(data, filepath, short_format=True):
 
 # ── main ──────────────────────────────────────────────────────────────────────
 def main():
+    InlineListDumper.add_representer(list, inline_list_representer)
     parser = argparse.ArgumentParser(
         description="Convert CSV variable metadata to YAML for CMIP7 regridding pipelines."
     )
@@ -868,5 +869,5 @@ def main():
 
 
 if __name__ == "__main__":
-    InlineListDumper.add_representer(list, inline_list_representer)
+    
     main()

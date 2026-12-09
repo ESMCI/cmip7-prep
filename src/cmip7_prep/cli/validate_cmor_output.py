@@ -51,7 +51,7 @@ from cmip7_prep.mapping_ownership import (
 )
 from cmip7_prep.output_files import redundant_pairs
 from cmip7_prep.pipeline import _filename_contains_var
-from cmor_driver import REALM_YAML_MAP
+from cmip7_prep.cli.cmor_driver import REALM_YAML_MAP
 
 logger = logging.getLogger("cmip7_prep.validate_cmor_output")
 

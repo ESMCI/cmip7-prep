@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "cmip7-prep"
-version = "0.2.0"
+version = "0.2.1.dev11"
 description = "Prepare CESM outputs for CMIP7 using CMOR, with SE->1deg regridding."
 authors = ["Jim Edwards <jedwards@example.com>",
 	"Mariana Vertenstein <mvertens@example.com>",
@@ -14,29 +14,64 @@ include = [
 
 [tool.poetry.dependencies]
 python = ">=3.10.13,<3.14"
+numpy = "*"
+xarray = "*"
+netcdf4 = "*"
+h5netcdf = "*"
+cftime = "*"
+dask = {extras = ["array", "distributed"], version = "^2024.7.0"}
+pyyaml = "*"
+jsonschema = "*"
+click = "*"
+xesmf = "*"
+geocat-comp = "*"
+beautifulsoup4 = "*"
+gents = "*"
+dulwich = "*"
+cmip7-data-request-api = "*"
+matplotlib = "*"
 
-# Dependency management is handled by your conda environment.
-# Example setup (Python 3.12 is required for conda cmor 3.15):
-#   conda create -n cmip7-prep -c conda-forge python=3.12 cmor=3.15 xarray numpy \
-#     dask xesmf cftime pyyaml jsonschema click pandas tqdm geocat-comp
-#   conda activate cmip7-prep
-#   pip install -e . --no-deps
-#   pip install gents==0.9.3 dulwich cmip7-data-request-api
-# Optional performance
-dask = {extras = ["array", "distributed"], version = "^2024.7.0", optional = true}
-zarr = {version = "^2.18.2", optional = true}
+# CMOR and ESMPy are required at runtime but must be installed via conda-forge
+# or built from source; they are not installable from PyPI.
+zarr = {version = "^2.18.2"}
 
 [tool.poetry.extras]
-parallel = ["dask", "zarr"]
+workflow = ["gents", "dulwich", "cmip7-data-request-api"]
+plots = ["matplotlib"]
+zarr = ["zarr"]
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.3.2"
+pytest-cov = "*"
 ruff = "^0.6.0"
 mypy = "^1.10.0"
 pre-commit = "4.3.0"
 
+[tool.poetry.group.docs]
+optional = true
+
+[tool.poetry.group.docs.dependencies]
+sphinx = "*"
+myst-parser = "*"
+pydata-sphinx-theme = "*"
+sphinx-copybutton = "*"
+
 [tool.poetry.scripts]
-cmip7-prep = "cmip7_prep.cli:app"
+"check_window_joins" = 'cmip7_prep.cli.check_window_joins:main'
+"cmor_driver" = 'cmip7_prep.cli.cmor_driver:main'
+"compare_cmor_output" = 'cmip7_prep.cli.compare_cmor_output:main'
+"convert_csv_to_yaml" = 'cmip7_prep.cli.convert_csv_to_yaml:main'
+"convert_request_csv" = 'cmip7_prep.cli.convert_request_csv:main'
+"esmf_worker_check" = 'cmip7_prep.cli.esmf_worker_check:main'
+"find_unmapped_vars" = 'cmip7_prep.cli.find_unmapped_vars:main'
+"fix_branch_attributes" = 'cmip7_prep.cli.fix_branch_attributes:main'
+"gen_timeseries" = 'cmip7_prep.cli.gen_timeseries:main'
+"query_missing_vars" = 'cmip7_prep.cli.query_missing_vars:main'
+"run_reference_case" = 'cmip7_prep.cli.run_reference_case:main'
+"run_report_from_log" = 'cmip7_prep.cli.run_report_from_log:main'
+"validate_cmor_output" = 'cmip7_prep.cli.validate_cmor_output:main'
+"build_validation_html" = 'cmip7_prep.build_validation_html:main'
+
 
 [build-system]
 requires = ["poetry-core>=1.8.0"]
