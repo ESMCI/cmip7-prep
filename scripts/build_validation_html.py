@@ -307,6 +307,7 @@ def build_site_data(
                 "generated_at": report.get("generated_at"),
                 "scope": report.get("scope", {}),
                 "counts": report.get("counts", {}),
+                "plot_years": report.get("plot_years"),
                 "problem_counts": problem_counts(report),
                 "inspection_errors": report.get("inspection_errors", []),
                 "mapped_elsewhere": report.get("mapped_elsewhere", []),
@@ -1234,7 +1235,16 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       var img = el("img", { src: encodeURI(href), loading: "lazy", alt: pair[1] + " for " + variable.name });
       plots.appendChild(el("a", { href: encodeURI(href), target: "_blank", rel: "noopener" }, [img]));
     });
-    if (plots.children.length > 0) { card.appendChild(plots); }
+    if (plots.children.length > 0) {
+      // Plots limited to some years say so, or they read as the whole run.
+      if (subset.plot_years) {
+        var first = subset.plot_years[0];
+        var last = subset.plot_years[1];
+        var years = first === last ? "year " + first : "years " + first + "-" + last;
+        card.appendChild(el("div", { "class": "prov", text: "The plots cover " + years + " only." }));
+      }
+      card.appendChild(plots);
+    }
     else if (variable.produced) {
       card.appendChild(el("div", { "class": "prov", text: "No plots generated for this variable." }));
     }

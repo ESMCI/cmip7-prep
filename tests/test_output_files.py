@@ -5,6 +5,7 @@ from pathlib import Path
 from cmip7_prep.output_files import (
     covers,
     file_period,
+    files_in_years,
     redundant_pairs,
     remove_superseded,
     superseded_by,
@@ -40,6 +41,36 @@ class TestFilePeriod:
     def test_is_none_when_the_dates_differ_in_width(self):
         """Dates of different widths cannot be a period."""
         assert file_period(name("0001", "00101231")) is None
+
+
+class TestFilesInYears:
+    """Choosing the files that hold some years."""
+
+    def test_keeps_the_files_that_share_a_year(self):
+        """Years 8 to 12 lie in the first two decades and not the third."""
+        first = Path("/out") / name("000101", "001012")
+        second = Path("/out") / name("001101", "002012")
+        third = Path("/out") / name("002101", "003012")
+        assert files_in_years([first, second, third], 8, 12) == [first, second]
+
+    def test_both_ends_are_included(self):
+        """A file ending in year 10 holds year 10."""
+        first = Path("/out") / name("000101", "001012")
+        second = Path("/out") / name("001101", "002012")
+        assert files_in_years([first, second], 10, 10) == [first]
+
+    def test_keeps_a_file_without_a_period(self):
+        """Its name does not say which years it covers."""
+        area = Path("/out") / AREA
+        assert files_in_years([area], 8, 12) == [area]
+
+    def test_is_empty_when_no_file_holds_the_years(self):
+        """Years 41 to 50 are in neither decade."""
+        paths = [
+            Path("/out") / name("000101", "001012"),
+            Path("/out") / name("001101", "002012"),
+        ]
+        assert not files_in_years(paths, 41, 50)
 
 
 class TestCovers:

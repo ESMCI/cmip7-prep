@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 import xarray as xr
 
-from cmip7_prep.time_windows import select_years, year_windows
+from cmip7_prep.time_windows import select_years, year_range, year_windows
 
 
 def _dataset(years, calendar="noleap"):
@@ -62,6 +62,29 @@ class TestYearWindows:
         """50 to 1 is a mistake, not an empty run."""
         with pytest.raises(ValueError, match="before"):
             year_windows("50:1:10")
+
+
+class TestYearRange:
+    """Tests for reading a range of years."""
+
+    def test_a_range(self):
+        """The two years come back as numbers."""
+        assert year_range("296:300") == (296, 300)
+
+    def test_one_year(self):
+        """The same year twice names that year alone."""
+        assert year_range("300:300") == (300, 300)
+
+    @pytest.mark.parametrize("spec", ["296", "296:300:5", "", "a:300", "296:b"])
+    def test_a_malformed_range_is_refused(self, spec):
+        """A range is two numbers with a colon between them."""
+        with pytest.raises(ValueError):
+            year_range(spec)
+
+    def test_a_backwards_range_is_refused(self):
+        """300 to 296 holds no years."""
+        with pytest.raises(ValueError, match="before"):
+            year_range("300:296")
 
 
 class TestSelectYears:

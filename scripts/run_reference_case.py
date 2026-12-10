@@ -238,6 +238,16 @@ def parse_arguments():
         metavar="N",
         help="Plot at most N variables per plot type (default: no limit)",
     )
+    reporting.add_argument(
+        "--plot-years",
+        default=None,
+        metavar="FIRST:LAST",
+        help=(
+            "With --plots, plot only these years, for example 296:300. A plot "
+            "then reads those years and not every year in the output, which "
+            "is what makes plotting a long run slow (default: every year)"
+        ),
+    )
 
     behaviour = parser.add_argument_group("how to run")
     behaviour.add_argument(
@@ -870,6 +880,7 @@ def main():
             plots=args.plots,
             html=args.html,
             max_plots=args.max_plots,
+            plot_years=args.plot_years,
             variant_label=args.variant_label,
             tables_root=args.tables_root,
             variables=variables,
