@@ -28,6 +28,7 @@ from .grids import MODEL_RESOLUTIONS
 from .include_patterns import all_include_patterns, load_include_patterns
 from .mapping_compat import Mapping
 from .regrid_maps import load_regrid_maps, resolve_by_resolution
+from .time_windows import year_range
 
 # Which component directory holds each realm's history files.  Mirrors
 # REALM_COMPONENT_MAP in scripts/cmor_driver.py.
@@ -62,6 +63,11 @@ PYTHON = sys.executable or "python"
 # variable's regridded arrays for the window being written, around 350 MB for a
 # ten-year window, while a timeseries worker only reads files.
 CMOR_WORKERS = 4
+
+# Plotting has its own count as well. A plot worker reads one variable's files
+# and keeps only the averaged field, so its memory is not that of a CMOR
+# worker. validate_cmor_output.py logs the peak of the largest one.
+PLOT_WORKERS = 4
 
 
 @dataclass
@@ -227,6 +233,8 @@ def build_plan(
     plots: bool = False,
     html: bool = False,
     max_plots: int | None = None,
+    plot_years: str | None = None,
+    plot_workers: int = PLOT_WORKERS,
     variables: Sequence[str] | TMapping[str, Sequence[str]] | None = None,
     refresh_full_validation: bool = False,
     scripts_dir: os.PathLike | str = "scripts",
@@ -254,6 +262,13 @@ def build_plan(
     them, which is how a person judges whether the output is sensible rather
     than merely complete.
 
+    ``plot_years`` limits the plots to a range of years, spelled
+    ``first:last``. A plot reads every year it covers, so a short range makes
+    plotting a long run affordable. Validation itself still covers every year.
+
+    ``plot_workers`` is the number of processes that draw plots. Each draws the
+    plots of one variable at a time.
+
     ``refresh_full_validation`` validates all variables in each selected
     realm and frequency, even when generation is limited by ``variables``.
 
@@ -268,6 +283,10 @@ def build_plan(
     unknown = [stage for stage in stages if stage not in STAGES]
     if unknown:
         raise ValueError(f"Unknown stage(s) {unknown}; choose from {list(STAGES)}")
+    if plot_years is not None:
+        if not plots:
+            raise ValueError("--plot-years limits the plots, so it needs --plots")
+        year_range(plot_years)
     wanted_realms = list(realms) if realms else realms_for(model)
     # Needed whatever the realms, because it identifies the case rather than
     # only the grid the atmosphere realms regrid from: source_id,
@@ -464,6 +483,8 @@ def build_plan(
                         plots=plots,
                         html=html,
                         max_plots=max_plots,
+                        plot_years=plot_years,
+                        plot_workers=plot_workers,
                         variables=(
                             None
                             if refresh_full_validation
@@ -658,6 +679,8 @@ def _validate_step(
     plots=False,
     html=False,
     max_plots=None,
+    plot_years=None,
+    plot_workers=1,
     variables=None,
 ) -> Step:
     """Return the validate_cmor_output.py step for one realm and frequency."""
@@ -684,6 +707,9 @@ def _validate_step(
         # Both kinds: a time series per variable says whether the values are
         # plausible over time, a map says whether they are in the right place.
         command += ["--plot-timeseries", "--plot-maps"]
+        command += ["--plot-workers", str(plot_workers)]
+        if plot_years is not None:
+            command += ["--plot-years", plot_years]
     if max_plots is not None:
         command += ["--max-plots", str(max_plots)]
     if html:
@@ -696,4 +722,6 @@ def _validate_step(
         realm=realm,
         frequency=frequency,
         command=command,
+        # Only plotting spreads over processes; the checks run in one.
+        workers=plot_workers if plots else None,
     )

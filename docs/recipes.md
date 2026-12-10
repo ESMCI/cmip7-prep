@@ -36,6 +36,20 @@ written out of `validation_summary.json`, and the HTML index then shows no
 figures for that realm.
 :::
 
+## Plot a few years of a long run
+
+```bash
+--stages validate --plots --plot-years 296:300 --html --force
+```
+
+A plot reads every year it covers, so plotting all of a long run is slow.
+`--plot-years` limits the plots to the years named, and only those years are
+read. The time series shows those years alone, so it does not show drift over
+the run.
+
+The plots are drawn by 4 worker processes, one variable each at a time.
+`--plot-workers` changes that number.
+
 ## One realm, one frequency
 
 ```bash

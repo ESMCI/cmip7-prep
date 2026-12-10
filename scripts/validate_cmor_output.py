@@ -23,13 +23,16 @@ import argparse
 import csv
 import json
 import logging
+import multiprocessing
 import re
 import sys
+import time
 from collections import defaultdict
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from datetime import datetime, timezone
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import numpy as np
 import xarray as xr
@@ -49,9 +52,11 @@ from cmip7_prep.mapping_ownership import (
     load_mapping_catalog,
     mapping_owners,
 )
-from cmip7_prep.output_files import redundant_pairs
+from cmip7_prep.output_files import files_in_years, redundant_pairs
 from cmip7_prep.pipeline import _filename_contains_var
-from cmor_driver import REALM_YAML_MAP
+from cmip7_prep.time_windows import select_years, year_range
+from cmip7_prep.worker_lifetime import die_with_parent
+from cmor_driver import REALM_YAML_MAP, _peak_worker_memory_gb
 
 logger = logging.getLogger("cmip7_prep.validate_cmor_output")
 
@@ -106,6 +111,14 @@ class ProducedFileRecord:
     data_var: str
     dims: list[str]
     sizes: dict[str, int]
+
+
+def _plot_years_argument(text: str) -> tuple[int, int]:
+    """Read --plot-years, and word a bad value for argparse."""
+    try:
+        return year_range(text)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
 
 
 def parse_args() -> argparse.Namespace:
@@ -220,6 +233,27 @@ def parse_args() -> argparse.Namespace:
         help="Maximum number of variables to plot per plot mode",
     )
     parser.add_argument(
+        "--plot-workers",
+        type=int,
+        default=1,
+        metavar="N",
+        help=(
+            "Worker processes for plotting. Each draws the plots of one "
+            "variable at a time (default: 1, which plots in this process)"
+        ),
+    )
+    parser.add_argument(
+        "--plot-years",
+        type=_plot_years_argument,
+        default=None,
+        metavar="FIRST:LAST",
+        help=(
+            "Plot only these years, for example 296:300. A plot then reads "
+            "those years and not every year in the output. The default is "
+            "every year. The rest of validation covers every year either way."
+        ),
+    )
+    parser.add_argument(
         "--html",
         action="store_true",
         help="Rebuild the static HTML interface covering all validation subsets",
@@ -246,6 +280,8 @@ def parse_args() -> argparse.Namespace:
         help="Logging level",
     )
     args = parser.parse_args()
+    if args.plot_years and not (args.plot_timeseries or args.plot_maps):
+        parser.error("--plot-years needs --plot-timeseries or --plot-maps")
     valid_source_ids = MODEL_NAMING_MAPS[args.model][1]
     if args.source_id not in valid_source_ids:
         parser.error(
@@ -956,14 +992,58 @@ def _area_weighted_mean(array: xr.DataArray) -> float:
     return float(_reduce_mean(array, list(array.dims)))
 
 
+def _plot_files(
+    file_paths: list[Path], plot_years: tuple[int, int] | None
+) -> list[Path]:
+    """Return the files of a variable that a plot has to open."""
+    if plot_years is None or not file_paths:
+        return file_paths
+    kept = files_in_years(file_paths, *plot_years)
+    if not kept:
+        raise ValueError(f"no file holds {_years_words(plot_years)}")
+    return kept
+
+
+def _plot_times(
+    array: xr.DataArray, plot_years: tuple[int, int] | None
+) -> xr.DataArray:
+    """Return the times of a variable that a plot covers.
+
+    The files are opened lazily, so selecting the years before averaging
+    means that only those years are read from disk.
+    """
+    if plot_years is None:
+        return array
+    selected = select_years(array, *plot_years)
+    if selected is None:
+        raise ValueError(f"no time falls in {_years_words(plot_years)}")
+    return selected
+
+
+def _years_words(plot_years: tuple[int, int]) -> str:
+    """Return a range of years in words, for a plot title or a message."""
+    first, last = plot_years
+    return f"year {first}" if first == last else f"years {first}-{last}"
+
+
+def _time_mean_words(plot_years: tuple[int, int] | None) -> str:
+    """Return the words in a plot title for the mean over the plotted times."""
+    if plot_years is None:
+        return "time-mean"
+    return f"mean of {_years_words(plot_years)}"
+
+
 def _open_variable_timeseries(
-    file_paths: list[Path], variable: str
+    file_paths: list[Path],
+    variable: str,
+    plot_years: tuple[int, int] | None = None,
 ) -> xr.DataArray | None:
     """Open a variable across files and reduce it to a 1D time series if possible.
 
     The spatial reduction is weighted by cos(latitude) when a latitude
     dimension is present, so the series is an area-weighted global mean.
     """
+    file_paths = _plot_files(file_paths, plot_years)
     if not file_paths:
         return None
     with xr.open_mfdataset(
@@ -991,6 +1071,7 @@ def _open_variable_timeseries(
         array = dataset[data_var]
         if "time" not in array.dims:
             return None
+        array = _plot_times(array, plot_years)
         reduce_dims = [
             dim for dim in array.dims if dim != "time" and not dim.endswith("bnds")
         ]
@@ -1000,8 +1081,13 @@ def _open_variable_timeseries(
         return array.load()
 
 
-def _open_variable_map(file_paths: list[Path], variable: str) -> xr.DataArray | None:
+def _open_variable_map(
+    file_paths: list[Path],
+    variable: str,
+    plot_years: tuple[int, int] | None = None,
+) -> xr.DataArray | None:
     """Open a variable across files and reduce it to a 2D spatial field if possible."""
+    file_paths = _plot_files(file_paths, plot_years)
     if not file_paths:
         return None
     with xr.open_mfdataset(
@@ -1026,7 +1112,7 @@ def _open_variable_map(file_paths: list[Path], variable: str) -> xr.DataArray | 
         data_var = (
             variable if variable in dataset.data_vars else list(dataset.data_vars)[0]
         )
-        array = dataset[data_var]
+        array = _plot_times(dataset[data_var], plot_years)
         if "time" in array.dims:
             array = array.mean(dim="time", skipna=True)
         spatial_dims = [
@@ -1043,12 +1129,17 @@ def _open_variable_map(file_paths: list[Path], variable: str) -> xr.DataArray | 
         return array.load()
 
 
-def _open_variable_zonal(file_paths: list[Path], variable: str) -> xr.DataArray | None:
+def _open_variable_zonal(
+    file_paths: list[Path],
+    variable: str,
+    plot_years: tuple[int, int] | None = None,
+) -> xr.DataArray | None:
     """Open a variable and reduce it to a (level, latitude) zonal-mean section.
 
     Returns None unless the variable has both a latitude dimension and a
     non-scalar vertical dimension; all other dimensions are averaged away.
     """
+    file_paths = _plot_files(file_paths, plot_years)
     if not file_paths:
         return None
     with xr.open_mfdataset(
@@ -1073,7 +1164,7 @@ def _open_variable_zonal(file_paths: list[Path], variable: str) -> xr.DataArray 
         data_var = (
             variable if variable in dataset.data_vars else list(dataset.data_vars)[0]
         )
-        array = dataset[data_var]
+        array = _plot_times(dataset[data_var], plot_years)
         vertical_dim = _find_vertical_dim(array)
         lat_dim = _find_lat_dim(array)
         if vertical_dim is None or lat_dim is None:
@@ -1089,48 +1180,45 @@ def _open_variable_zonal(file_paths: list[Path], variable: str) -> xr.DataArray 
         return array.transpose(vertical_dim, lat_dim).load()
 
 
-def create_timeseries_plots(
-    produced_files: dict[str, list[Path]],
-    plot_dir: Path,
-    max_plots: int,
-) -> dict[str, str]:
-    """Create one composite-mean time-series plot per produced variable."""
+def _pyplot():
+    """Return matplotlib's pyplot drawing to files, or None when it is absent."""
     try:
         import matplotlib
 
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
-        logger.warning("matplotlib is not available; skipping time-series plots")
-        return {}
+        return None
+    return plt
 
-    plotted = {}
-    for variable in sorted(produced_files)[:max_plots]:
-        try:
-            series = _open_variable_timeseries(
-                produced_files[variable], variable.split("_")[0]
-            )
-        except Exception as exc:  # pylint: disable=broad-except
-            logger.warning("Could not plot time series for %s: %r", variable, exc)
-            continue
-        if series is None:
-            continue
-        fig, axis = plt.subplots(figsize=(8, 4.5))
-        axis.plot(get_plottble_times(series), series.values, linewidth=1.0)
-        mean_value = float(series.mean(skipna=True))
-        axis.set_title(
-            f"{variable}\nglobal mean: {mean_value:.4g}{_title_units(series)}"
-        )
-        axis.set_xlabel("Time (years)")
-        axis.set_ylabel(
-            f"{variable.split('_')[0]} ({series.attrs.get('units', 'unknown')})"
-        )
-        fig.tight_layout()
-        output_path = plot_dir / f"timeseries_{variable}.png"
-        fig.savefig(output_path, dpi=150, bbox_inches="tight")
-        plt.close(fig)
-        plotted[variable] = str(output_path)
-    return plotted
+
+def _draw_timeseries(
+    variable: str,
+    file_paths: list[Path],
+    plot_dir: Path,
+    plot_years: tuple[int, int] | None,
+) -> Path | None:
+    """Draw one variable's composite-mean time series, if it has one."""
+    plt = _pyplot()
+    series = _open_variable_timeseries(file_paths, variable.split("_")[0], plot_years)
+    if series is None:
+        return None
+    fig, axis = plt.subplots(figsize=(8, 4.5))
+    axis.plot(get_plottble_times(series), series.values, linewidth=1.0)
+    mean_value = float(series.mean(skipna=True))
+    mean_name = "global mean"
+    if plot_years is not None:
+        mean_name += f" of {_years_words(plot_years)}"
+    axis.set_title(f"{variable}\n{mean_name}: {mean_value:.4g}{_title_units(series)}")
+    axis.set_xlabel("Time (years)")
+    axis.set_ylabel(
+        f"{variable.split('_')[0]} ({series.attrs.get('units', 'unknown')})"
+    )
+    fig.tight_layout()
+    output_path = plot_dir / f"timeseries_{variable}.png"
+    fig.savefig(output_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return output_path
 
 
 def get_plottble_times(tseries: xr.DataArray) -> np.ndarray:
@@ -1168,80 +1256,187 @@ def _map_plot_kwargs(field: xr.DataArray) -> dict[str, Any]:
     return {"vmin": float(low), "vmax": float(high), "cmap": "viridis"}
 
 
-def create_map_plots(
-    produced_files: dict[str, list[Path]],
+def _draw_map(
+    variable: str,
+    file_paths: list[Path],
     plot_dir: Path,
-    max_plots: int,
-) -> dict[str, str]:
-    """Create per-variable time-mean map plots where the data shape allows it."""
-    try:
-        import matplotlib
+    plot_years: tuple[int, int] | None,
+) -> Path | None:
+    """Draw one variable's time-mean map, where the data shape allows it."""
+    plt = _pyplot()
+    field = _open_variable_map(file_paths, variable.split("_")[0], plot_years)
+    if field is None:
+        return None
+    fig, axis = plt.subplots(figsize=(8, 4.5))
+    field.plot(ax=axis, **_map_plot_kwargs(field))
+    mean_value = _area_weighted_mean(field)
+    axis.set_title(
+        f"{variable} {_time_mean_words(plot_years)} — "
+        f"global mean {mean_value:.4g}{_title_units(field)}"
+    )
+    output_path = plot_dir / f"map_{variable}.png"
+    fig.savefig(output_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return output_path
 
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError:
-        logger.warning("matplotlib is not available; skipping map plots")
-        return {}
 
-    plotted = {}
-    for variable in sorted(produced_files)[:max_plots]:
+def _draw_zonal(
+    variable: str,
+    file_paths: list[Path],
+    plot_dir: Path,
+    plot_years: tuple[int, int] | None,
+) -> Path | None:
+    """Draw one variable's time-mean zonal-mean section, if it has levels."""
+    plt = _pyplot()
+    field = _open_variable_zonal(file_paths, variable.split("_")[0], plot_years)
+    if field is None:
+        return None
+    fig, axis = plt.subplots(figsize=(8, 4.5))
+    field.plot(ax=axis, **_map_plot_kwargs(field))
+    vertical_dim = field.dims[0]
+    if field[vertical_dim].attrs.get("positive") == "down":
+        axis.invert_yaxis()
+    axis.set_title(f"{variable} zonal {_time_mean_words(plot_years)}")
+    output_path = plot_dir / f"zonal_{variable}.png"
+    fig.savefig(output_path, dpi=150, bbox_inches="tight")
+    plt.close(fig)
+    return output_path
+
+
+# The kinds of plot, under the names the validation report files them by, with
+# the words a message uses for each.
+PLOT_KINDS = {
+    "timeseries": (_draw_timeseries, "time series"),
+    "maps": (_draw_map, "map"),
+    "zonal": (_draw_zonal, "zonal mean"),
+}
+
+
+def plot_variable(
+    variable: str,
+    file_paths: list[Path],
+    plot_dir: Path,
+    kinds: Sequence[str],
+    plot_years: tuple[int, int] | None = None,
+) -> tuple[dict[str, str], list[str]]:
+    """Draw the plots of one variable.
+
+    Returns the path of each plot drawn, by kind, and a message for each kind
+    that failed. The messages are returned and not logged, because this runs
+    in a worker process whose log lines would not reach the step log.
+    """
+    drawn = {}
+    problems = []
+    for kind in kinds:
+        draw, words = PLOT_KINDS[kind]
         try:
-            field = _open_variable_map(produced_files[variable], variable.split("_")[0])
+            output_path = draw(variable, file_paths, plot_dir, plot_years)
         except Exception as exc:  # pylint: disable=broad-except
-            logger.warning("Could not plot map for %s: %r", variable, exc)
+            problems.append(f"Could not plot {words} for {variable}: {exc!r}")
             continue
-        if field is None:
-            continue
-        fig, axis = plt.subplots(figsize=(8, 4.5))
-        field.plot(ax=axis, **_map_plot_kwargs(field))
-        mean_value = _area_weighted_mean(field)
-        axis.set_title(
-            f"{variable} time-mean — global mean {mean_value:.4g}{_title_units(field)}"
-        )
-        output_path = plot_dir / f"map_{variable}.png"
-        fig.savefig(output_path, dpi=150, bbox_inches="tight")
-        plt.close(fig)
-        plotted[variable] = str(output_path)
-    return plotted
+        if output_path is not None:
+            drawn[kind] = str(output_path)
+    return drawn, problems
 
 
-def create_zonal_plots(
+def _start_plot_worker() -> None:
+    """Prepare one plot worker process.
+
+    Each worker reads its files one piece at a time. Dask would otherwise
+    start a thread per core in every worker, and several workers would then
+    compete for the same cores.
+    """
+    die_with_parent()
+    import dask
+
+    dask.config.set(scheduler="synchronous")
+
+
+def create_plots(
     produced_files: dict[str, list[Path]],
     plot_dir: Path,
     max_plots: int,
-) -> dict[str, str]:
-    """Create time-mean zonal-mean section plots for variables with a vertical dim."""
-    try:
-        import matplotlib
+    kinds: Sequence[str],
+    plot_years: tuple[int, int] | None = None,
+    workers: int = 1,
+) -> dict[str, dict[str, str]]:
+    """Draw the plots of each produced variable, several variables at a time.
 
-        matplotlib.use("Agg")
-        import matplotlib.pyplot as plt
-    except ImportError:
-        logger.warning("matplotlib is not available; skipping zonal-mean plots")
-        return {}
+    Returns the plot paths by kind and then by variable. A plot that fails is
+    logged and left out, because plots must not fail validation.
+    """
+    plots: dict[str, dict[str, str]] = {kind: {} for kind in PLOT_KINDS}
+    variables = sorted(produced_files)[:max_plots]
+    if not variables or not kinds:
+        return plots
+    if _pyplot() is None:
+        logger.warning("matplotlib is not available; skipping the plots")
+        return plots
 
-    plotted = {}
-    for variable in sorted(produced_files)[:max_plots]:
-        try:
-            field = _open_variable_zonal(
-                produced_files[variable], variable.split("_")[0]
+    start = time.monotonic()
+    results: dict[str, dict[str, str]] = {}
+
+    def record(variable: str, drawn: dict[str, str], problems: list[str]) -> None:
+        for problem in problems:
+            logger.warning("%s", problem)
+        results[variable] = drawn
+        logger.info("Plotted %s (%d of %d)", variable, len(results), len(variables))
+
+    workers = min(workers, len(variables))
+    if workers <= 1:
+        for variable in variables:
+            record(
+                variable,
+                *plot_variable(
+                    variable, produced_files[variable], plot_dir, kinds, plot_years
+                ),
             )
-        except Exception as exc:  # pylint: disable=broad-except
-            logger.warning("Could not plot zonal mean for %s: %r", variable, exc)
-            continue
-        if field is None:
-            continue
-        fig, axis = plt.subplots(figsize=(8, 4.5))
-        field.plot(ax=axis, **_map_plot_kwargs(field))
-        vertical_dim = field.dims[0]
-        if field[vertical_dim].attrs.get("positive") == "down":
-            axis.invert_yaxis()
-        axis.set_title(f"{variable} zonal time-mean")
-        output_path = plot_dir / f"zonal_{variable}.png"
-        fig.savefig(output_path, dpi=150, bbox_inches="tight")
-        plt.close(fig)
-        plotted[variable] = str(output_path)
-    return plotted
+    else:
+        logger.info(
+            "Plotting %d variables across %d worker processes",
+            len(variables),
+            workers,
+        )
+        # Freshly started processes, as in cmor_driver.py: a forked copy would
+        # inherit the HDF5 and ESMF state of this process.
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            mp_context=multiprocessing.get_context("spawn"),
+            initializer=_start_plot_worker,
+        ) as pool:
+            futures = {
+                pool.submit(
+                    plot_variable,
+                    variable,
+                    produced_files[variable],
+                    plot_dir,
+                    kinds,
+                    plot_years,
+                ): variable
+                for variable in variables
+            }
+            for future in as_completed(futures):
+                variable = futures[future]
+                try:
+                    drawn, problems = future.result()
+                except Exception as exc:  # pylint: disable=broad-except
+                    drawn, problems = {}, [f"Could not plot {variable}: {exc!r}"]
+                record(variable, drawn, problems)
+        logger.info(
+            "The largest plot worker peaked at %.1f GB", _peak_worker_memory_gb()
+        )
+
+    # In variable order, whichever order the workers finished in.
+    for variable in variables:
+        for kind, path in results[variable].items():
+            plots[kind][variable] = path
+    logger.info(
+        "Drew %d plots of %d variables in %.0f s",
+        sum(len(paths) for paths in plots.values()),
+        len(variables),
+        time.monotonic() - start,
+    )
+    return plots
 
 
 def build_report(
@@ -1257,6 +1452,7 @@ def build_report(
     mapped_elsewhere: list[dict[str, Any]],
     unmapped_requested_variables: list[str],
     missing_variable_diagnosis: list[dict[str, Any]],
+    plot_years: tuple[int, int] | None = None,
 ) -> dict[str, Any]:
     """Build the structured validation report payload."""
     variables_with_log_errors = sorted(
@@ -1326,6 +1522,8 @@ def build_report(
         "inspection_errors": inspection_errors,
         "redundant_files": redundant_files,
         "plots": plot_outputs,
+        # The years the plots cover, or None when they cover every year.
+        "plot_years": list(plot_years) if plot_years else None,
     }
 
 
@@ -1454,17 +1652,19 @@ def main() -> int:
             else report_dir / "plots"
         )
         plot_dir.mkdir(parents=True, exist_ok=True)
+        kinds = []
         if args.plot_timeseries:
-            plot_outputs["timeseries"] = create_timeseries_plots(
-                produced_files, plot_dir, args.max_plots
-            )
+            kinds.append("timeseries")
         if args.plot_maps:
-            plot_outputs["maps"] = create_map_plots(
-                produced_files, plot_dir, args.max_plots
-            )
-            plot_outputs["zonal"] = create_zonal_plots(
-                produced_files, plot_dir, args.max_plots
-            )
+            kinds += ["maps", "zonal"]
+        plot_outputs = create_plots(
+            produced_files,
+            plot_dir,
+            args.max_plots,
+            kinds,
+            args.plot_years,
+            args.plot_workers,
+        )
         # Store paths relative to the report directory so the HTML interface
         # keeps working when validation_reports/ is copied or synced elsewhere.
         for plot_kind, paths in plot_outputs.items():
@@ -1511,6 +1711,7 @@ def main() -> int:
         mapped_elsewhere,
         unmapped_requested_variables,
         missing_variable_diagnosis,
+        plot_years=args.plot_years,
     )
 
     write_json_report(report, report_dir / "validation_summary.json")

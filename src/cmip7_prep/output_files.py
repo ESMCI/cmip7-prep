@@ -38,6 +38,22 @@ def file_period(path: Path | str) -> tuple[str, str] | None:
     return first, last
 
 
+def files_in_years(paths: list[Path], first: int, last: int) -> list[Path]:
+    """Return the files whose period shares a year with first..last.
+
+    A file whose name holds no period is kept, because its name does not say
+    which years it covers.
+    """
+    kept = []
+    for path in paths:
+        period = file_period(path)
+        if period is None or (
+            int(period[0][:4]) <= last and first <= int(period[1][:4])
+        ):
+            kept.append(path)
+    return kept
+
+
 def covers(outer: tuple[str, str], inner: tuple[str, str]) -> bool:
     """Return True when the first period includes every date of the second.
 

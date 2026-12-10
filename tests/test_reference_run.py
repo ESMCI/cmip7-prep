@@ -721,6 +721,62 @@ def test_html_and_plot_limit_are_forwarded(case_dir, tmp_path):
     assert command[command.index("--max-plots") + 1] == "12"
 
 
+def test_plot_workers_are_forwarded_with_plots(case_dir, tmp_path):
+    """The worker count reaches validation, and the step records it."""
+    plan = _plan(
+        case_dir, tmp_path / "out", realms=["seaIce"], plots=True, plot_workers=6
+    )
+    command = _command_of(plan, "validate-seaIce-mon")
+    assert command[command.index("--plot-workers") + 1] == "6"
+    step = next(step for step in plan.steps if step.key == "validate-seaIce-mon")
+    assert step.workers == 6
+
+
+def test_plot_workers_are_left_out_without_plots(case_dir, tmp_path):
+    """Validation without plots runs in one process."""
+    plan = _plan(case_dir, tmp_path / "out", realms=["seaIce"], plot_workers=6)
+    assert "--plot-workers" not in _command_of(plan, "validate-seaIce-mon")
+    step = next(step for step in plan.steps if step.key == "validate-seaIce-mon")
+    assert step.workers is None
+
+
+def test_plot_years_are_forwarded(case_dir, tmp_path):
+    """The years to plot reach validation as they were given."""
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["seaIce"],
+        plots=True,
+        plot_years="296:300",
+    )
+    command = _command_of(plan, "validate-seaIce-mon")
+    assert command[command.index("--plot-years") + 1] == "296:300"
+
+
+def test_plot_years_are_left_out_unless_given(case_dir, tmp_path):
+    """Plots cover every year by default."""
+    plan = _plan(case_dir, tmp_path / "out", realms=["seaIce"], plots=True)
+    assert "--plot-years" not in _command_of(plan, "validate-seaIce-mon")
+
+
+def test_plot_years_without_plots_are_refused(case_dir, tmp_path):
+    """Years to plot mean nothing when no plot is asked for."""
+    with pytest.raises(ValueError, match="needs --plots"):
+        _plan(case_dir, tmp_path / "out", realms=["seaIce"], plot_years="296:300")
+
+
+def test_malformed_plot_years_are_refused_before_anything_runs(case_dir, tmp_path):
+    """Validation is the last stage, so a bad value must not wait for it."""
+    with pytest.raises(ValueError, match="first:last"):
+        _plan(
+            case_dir,
+            tmp_path / "out",
+            realms=["seaIce"],
+            plots=True,
+            plot_years="296-300",
+        )
+
+
 def test_every_step_has_a_distinct_log_name(case_dir, tmp_path):
     """Logs cannot overwrite one another."""
     plan = _plan(case_dir, tmp_path / "out")

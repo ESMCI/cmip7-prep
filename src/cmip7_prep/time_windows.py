@@ -41,6 +41,25 @@ def year_windows(spec: str) -> list[tuple[int, int]]:
     ]
 
 
+def year_range(spec: str) -> tuple[int, int]:
+    """Turn ``"first:last"`` into a (first, last) pair of years.
+
+    ``"296:300"`` gives ``(296, 300)``, and ``"300:300"`` names one year.
+    """
+    parts = str(spec).split(":")
+    if len(parts) != 2:
+        raise ValueError(
+            f"A range of years is first:last, such as 296:300, not {spec!r}"
+        )
+    try:
+        first, last = (int(part) for part in parts)
+    except ValueError as exc:
+        raise ValueError(f"{spec!r} has a part that is not a number") from exc
+    if last < first:
+        raise ValueError(f"{spec!r}: {last} is before {first}")
+    return first, last
+
+
 def select_years(dataset, first: int, last: int):
     """Return the part of a dataset whose times fall in the years first..last.
 

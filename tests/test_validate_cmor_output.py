@@ -18,7 +18,11 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 
 import validate_cmor_output
 from validate_cmor_output import (
+    _open_variable_timeseries,
+    _plot_files,
+    _plot_times,
     collect_log_records,
+    create_plots,
     diagnose_missing_variables,
     parse_log_variable,
     resolve_cmip_root,
@@ -295,6 +299,7 @@ def test_missing_branded_variable_is_not_hidden_by_shared_root_name(tmp_path):
     assert inventory[0].variable == "hur"
     assert report["produced_variables"] == [produced_brand]
     assert report["expected_but_not_produced"] == [missing_brand]
+    assert report["plot_years"] is None
 
 
 def test_collect_reports_prefers_source_specific_over_legacy_reports(tmp_path):
@@ -618,3 +623,131 @@ def test_diagnose_missing_variables_separates_fields_on_another_history_file(
     assert diagnosis[0]["fields_absent"] == []
     assert diagnosis[0]["fields_in_other_history_files"] == ["DOD550"]
     assert "cam.h0a history files" in diagnosis[0]["reason"]
+
+
+def _yearly_series(years):
+    """A variable with one value a year, equal to the year."""
+    cftime = pytest.importorskip("cftime")
+    times = [cftime.datetime(year, 7, 1, calendar="noleap") for year in years]
+    return xr.DataArray(
+        np.array(years, dtype="f8"), dims="time", coords={"time": times}, name="tas"
+    )
+
+
+def test_plot_times_keeps_only_the_years_asked_for():
+    """A plot of years 9 to 12 holds those four years."""
+    chosen = _plot_times(_yearly_series(range(1, 21)), (9, 12))
+    assert chosen.values.tolist() == [9.0, 10.0, 11.0, 12.0]
+
+
+def test_plot_times_keeps_every_year_by_default():
+    """Without years to plot, the variable is passed through."""
+    series = _yearly_series(range(1, 21))
+    assert _plot_times(series, None) is series
+
+
+def test_plot_times_says_when_no_time_falls_in_the_years():
+    """An empty selection would give an empty plot."""
+    with pytest.raises(ValueError, match="years 41-50"):
+        _plot_times(_yearly_series(range(1, 21)), (41, 50))
+
+
+def test_plot_files_leaves_out_the_files_of_other_years(tmp_path):
+    """Only the decade holding year 15 is opened."""
+    first = tmp_path / "tas_Amon_NorESM3-LM_piControl_r1i1p1f1_gn_000101-001012.nc"
+    second = tmp_path / "tas_Amon_NorESM3-LM_piControl_r1i1p1f1_gn_001101-002012.nc"
+    assert _plot_files([first, second], (15, 15)) == [second]
+    assert _plot_files([first, second], None) == [first, second]
+
+
+def test_plot_files_says_when_no_file_holds_the_years(tmp_path):
+    """The message names the year, since the caller logs it."""
+    first = tmp_path / "tas_Amon_NorESM3-LM_piControl_r1i1p1f1_gn_000101-001012.nc"
+    with pytest.raises(ValueError, match="year 15"):
+        _plot_files([first], (15, 15))
+
+
+def test_a_time_series_plot_reads_only_the_years_asked_for(tmp_path):
+    """Years 9 to 12 come from two files, and the others are left out."""
+    pytest.importorskip("dask")
+    paths = []
+    for years, period in ((range(1, 11), "0001-0010"), (range(11, 21), "0011-0020")):
+        path = tmp_path / f"tas_Ayr_NorESM3-LM_piControl_r1i1p1f1_gn_{period}.nc"
+        _yearly_series(years).to_dataset().to_netcdf(path)
+        paths.append(path)
+
+    series = _open_variable_timeseries(paths, "tas", (9, 12))
+
+    assert series.values.tolist() == [9.0, 10.0, 11.0, 12.0]
+
+
+def _produced_yearly_files(tmp_path, names):
+    """Write twenty years of each variable in two files, and return them by brand."""
+    produced = {}
+    for name in names:
+        paths = []
+        for years, period in (
+            (range(1, 11), "0001-0010"),
+            (range(11, 21), "0011-0020"),
+        ):
+            path = tmp_path / f"{name}_Ayr_NorESM3-LM_piControl_r1i1p1f1_gn_{period}.nc"
+            _yearly_series(years).rename(name).to_dataset().to_netcdf(path)
+            paths.append(path)
+        produced[f"{name}_tavg-u-hm-u"] = paths
+    return produced
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_plots_are_the_same_whatever_the_number_of_workers(tmp_path, workers):
+    """Each variable gets its time series, filed in variable order."""
+    pytest.importorskip("dask")
+    pytest.importorskip("matplotlib")
+    produced = _produced_yearly_files(tmp_path, ["tas", "pr", "hus"])
+
+    plots = create_plots(
+        produced, tmp_path, 120, ["timeseries", "maps", "zonal"], (9, 12), workers
+    )
+
+    assert list(plots["timeseries"]) == sorted(produced)
+    for variable, path in plots["timeseries"].items():
+        assert Path(path) == tmp_path / f"timeseries_{variable}.png"
+        assert Path(path).is_file()
+    # A series of global means has no map and no levels.
+    assert plots["maps"] == {} and plots["zonal"] == {}
+
+
+def test_a_plot_that_fails_is_left_out_and_logged(tmp_path, caplog):
+    """Years the output lacks give a warning and no plot, not an exception."""
+    pytest.importorskip("dask")
+    pytest.importorskip("matplotlib")
+    produced = _produced_yearly_files(tmp_path, ["tas"])
+
+    with caplog.at_level("WARNING", logger="cmip7_prep.validate_cmor_output"):
+        plots = create_plots(produced, tmp_path, 120, ["timeseries"], (41, 50))
+
+    assert plots == {"timeseries": {}, "maps": {}, "zonal": {}}
+    assert "Could not plot time series for tas_tavg-u-hm-u" in caplog.text
+
+
+def test_max_plots_limits_the_variables_plotted(tmp_path):
+    """The first variables in name order are the ones plotted."""
+    pytest.importorskip("dask")
+    pytest.importorskip("matplotlib")
+    produced = _produced_yearly_files(tmp_path, ["tas", "pr", "hus"])
+
+    plots = create_plots(produced, tmp_path, 2, ["timeseries"])
+
+    assert list(plots["timeseries"]) == ["hus_tavg-u-hm-u", "pr_tavg-u-hm-u"]
+
+
+def test_validation_site_data_carries_the_years_plotted():
+    """The page says which years the plots of a subset cover."""
+    subset = {
+        "subset_id": "noresm_atmos_piControl_mon",
+        "expected_variables": [],
+        "produced_variables": [],
+    }
+    data = build_site_data([dict(subset, plot_years=[296, 300]), subset])
+
+    assert data["subsets"][0]["plot_years"] == [296, 300]
+    assert data["subsets"][1]["plot_years"] is None
