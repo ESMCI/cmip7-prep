@@ -502,8 +502,9 @@ def _timeseries_step(
 ) -> Step:
     """Return the gen_timeseries.py step for one realm."""
     command = [
-        PYTHON,
-        str(Path(scripts_dir) / "gen_timeseries.py"),
+        # PYTHON,
+        # str(Path(scripts_dir) / "gen_timeseries.py"),
+        "gen_timeseries",
         "--inputdir",
         str(inputdir),
         "--outputdir",
@@ -598,8 +599,9 @@ def _cmor_step(
     belongs to the 'fx' stage.
     """
     command = [
-        PYTHON,
-        str(Path(scripts_dir) / "cmor_driver.py"),
+        # PYTHON,
+        # str(Path(scripts_dir) / "cmor_driver.py"),
+        "cmor_driver",
         "--realm",
         realm,
         "--frequency",
@@ -662,8 +664,9 @@ def _validate_step(
 ) -> Step:
     """Return the validate_cmor_output.py step for one realm and frequency."""
     command = [
-        PYTHON,
-        str(Path(scripts_dir) / "validate_cmor_output.py"),
+        # PYTHON,
+        # str(Path(scripts_dir) / "validate_cmor_output.py"),
+        "validate_cmor_output",
         "--model",
         model,
         "--source-id",

@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 def packaged_dataset_json(filename: str = "cmor_dataset.json"):
     """Context manager yielding a real filesystem path to the packaged mapping file."""
-    res = Path(__file__).parent.parent.parent / "data" / filename
+    res = Path(__file__).parent / "data" / filename
     return as_file(res)
 
 

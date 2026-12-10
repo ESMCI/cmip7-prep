@@ -1552,7 +1552,7 @@ def main() -> int:
         print(f"Map plots written to {plot_dir}")
 
     if args.html or args.html_dir:
-        from build_validation_html import build_site
+        from cmip7_prep.build_validation_html import build_site
 
         index_path = build_site(report_dir.parent, args.html_dir)
         print(f"HTML interface written to {index_path}")

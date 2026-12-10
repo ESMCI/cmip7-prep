@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 _LOCAL_PATH = Path(__file__).resolve().parent
-sys.path.insert(0, str(_LOCAL_PATH.parent / "src"))
+# sys.path.insert(0, str(_LOCAL_PATH.parent / "src"))
 
 # pylint: disable=wrong-import-position
 from cmip7_prep.time_windows import year_windows
