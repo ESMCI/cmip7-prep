@@ -107,6 +107,11 @@ tail -f ~/reference_run.log
   them. Each plot title and the index say which years were plotted. Validation
   itself still covers every year.
 
+`--plot-workers`
+: The number of processes that draw the plots, 4 by default. Each draws the
+  plots of one variable at a time. The validation log gives the peak memory of
+  the largest one, which says how many fit on the node.
+
 `--html`
 : Have validation rebuild the browsable index covering every realm validated so
   far. The index also shows the run: each step's result, time and workers, and
@@ -119,8 +124,9 @@ tail -f ~/reference_run.log
 --stages validate                         # one stage
 --max-plots 20                            # cap the plotting
 --plot-years 296:300                      # plot five years of a long run
+--plot-workers 8                          # draw eight variables at a time
 ```
 
-`--ts-workers` and `--cmor-workers` both default to 4. Raising
+`--ts-workers`, `--cmor-workers` and `--plot-workers` all default to 4. Raising
 `--cmor-workers` is usually limited by memory rather than cores: a worker holds
 one variable's regridded arrays.

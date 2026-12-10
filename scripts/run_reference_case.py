@@ -55,6 +55,7 @@ from cmip7_prep.grids import MODEL_RESOLUTIONS
 from cmip7_prep.reference_run import (
     CMOR_WORKERS,
     DATA_VERSION_RECORD,
+    PLOT_WORKERS,
     STAGES,
     Plan,
     Step,
@@ -270,6 +271,16 @@ def parse_arguments():
             "holds one variable's regridded arrays for the window being "
             "written, around 350 MB for a ten-year window. Cores rather than "
             "memory usually limit how many are useful."
+        ),
+    )
+    behaviour.add_argument(
+        "--plot-workers",
+        type=int,
+        default=PLOT_WORKERS,
+        help=(
+            f"Worker processes for --plots (default: {PLOT_WORKERS}). Each "
+            "draws the plots of one variable at a time. The validation log "
+            "gives the peak memory of the largest one."
         ),
     )
     behaviour.add_argument(
@@ -881,6 +892,7 @@ def main():
             html=args.html,
             max_plots=args.max_plots,
             plot_years=args.plot_years,
+            plot_workers=args.plot_workers,
             variant_label=args.variant_label,
             tables_root=args.tables_root,
             variables=variables,

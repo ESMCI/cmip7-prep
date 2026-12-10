@@ -22,6 +22,7 @@ from validate_cmor_output import (
     _plot_files,
     _plot_times,
     collect_log_records,
+    create_plots,
     diagnose_missing_variables,
     parse_log_variable,
     resolve_cmip_root,
@@ -678,6 +679,65 @@ def test_a_time_series_plot_reads_only_the_years_asked_for(tmp_path):
     series = _open_variable_timeseries(paths, "tas", (9, 12))
 
     assert series.values.tolist() == [9.0, 10.0, 11.0, 12.0]
+
+
+def _produced_yearly_files(tmp_path, names):
+    """Write twenty years of each variable in two files, and return them by brand."""
+    produced = {}
+    for name in names:
+        paths = []
+        for years, period in (
+            (range(1, 11), "0001-0010"),
+            (range(11, 21), "0011-0020"),
+        ):
+            path = tmp_path / f"{name}_Ayr_NorESM3-LM_piControl_r1i1p1f1_gn_{period}.nc"
+            _yearly_series(years).rename(name).to_dataset().to_netcdf(path)
+            paths.append(path)
+        produced[f"{name}_tavg-u-hm-u"] = paths
+    return produced
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_plots_are_the_same_whatever_the_number_of_workers(tmp_path, workers):
+    """Each variable gets its time series, filed in variable order."""
+    pytest.importorskip("dask")
+    pytest.importorskip("matplotlib")
+    produced = _produced_yearly_files(tmp_path, ["tas", "pr", "hus"])
+
+    plots = create_plots(
+        produced, tmp_path, 120, ["timeseries", "maps", "zonal"], (9, 12), workers
+    )
+
+    assert list(plots["timeseries"]) == sorted(produced)
+    for variable, path in plots["timeseries"].items():
+        assert Path(path) == tmp_path / f"timeseries_{variable}.png"
+        assert Path(path).is_file()
+    # A series of global means has no map and no levels.
+    assert plots["maps"] == {} and plots["zonal"] == {}
+
+
+def test_a_plot_that_fails_is_left_out_and_logged(tmp_path, caplog):
+    """Years the output lacks give a warning and no plot, not an exception."""
+    pytest.importorskip("dask")
+    pytest.importorskip("matplotlib")
+    produced = _produced_yearly_files(tmp_path, ["tas"])
+
+    with caplog.at_level("WARNING", logger="cmip7_prep.validate_cmor_output"):
+        plots = create_plots(produced, tmp_path, 120, ["timeseries"], (41, 50))
+
+    assert plots == {"timeseries": {}, "maps": {}, "zonal": {}}
+    assert "Could not plot time series for tas_tavg-u-hm-u" in caplog.text
+
+
+def test_max_plots_limits_the_variables_plotted(tmp_path):
+    """The first variables in name order are the ones plotted."""
+    pytest.importorskip("dask")
+    pytest.importorskip("matplotlib")
+    produced = _produced_yearly_files(tmp_path, ["tas", "pr", "hus"])
+
+    plots = create_plots(produced, tmp_path, 2, ["timeseries"])
+
+    assert list(plots["timeseries"]) == ["hus_tavg-u-hm-u", "pr_tavg-u-hm-u"]
 
 
 def test_validation_site_data_carries_the_years_plotted():

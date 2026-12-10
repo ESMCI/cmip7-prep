@@ -64,6 +64,11 @@ PYTHON = sys.executable or "python"
 # ten-year window, while a timeseries worker only reads files.
 CMOR_WORKERS = 4
 
+# Plotting has its own count as well. A plot worker reads one variable's files
+# and keeps only the averaged field, so its memory is not that of a CMOR
+# worker. validate_cmor_output.py logs the peak of the largest one.
+PLOT_WORKERS = 4
+
 
 @dataclass
 class Step:
@@ -229,6 +234,7 @@ def build_plan(
     html: bool = False,
     max_plots: int | None = None,
     plot_years: str | None = None,
+    plot_workers: int = PLOT_WORKERS,
     variables: Sequence[str] | TMapping[str, Sequence[str]] | None = None,
     refresh_full_validation: bool = False,
     scripts_dir: os.PathLike | str = "scripts",
@@ -259,6 +265,9 @@ def build_plan(
     ``plot_years`` limits the plots to a range of years, spelled
     ``first:last``. A plot reads every year it covers, so a short range makes
     plotting a long run affordable. Validation itself still covers every year.
+
+    ``plot_workers`` is the number of processes that draw plots. Each draws the
+    plots of one variable at a time.
 
     ``refresh_full_validation`` validates all variables in each selected
     realm and frequency, even when generation is limited by ``variables``.
@@ -475,6 +484,7 @@ def build_plan(
                         html=html,
                         max_plots=max_plots,
                         plot_years=plot_years,
+                        plot_workers=plot_workers,
                         variables=(
                             None
                             if refresh_full_validation
@@ -670,6 +680,7 @@ def _validate_step(
     html=False,
     max_plots=None,
     plot_years=None,
+    plot_workers=1,
     variables=None,
 ) -> Step:
     """Return the validate_cmor_output.py step for one realm and frequency."""
@@ -696,6 +707,7 @@ def _validate_step(
         # Both kinds: a time series per variable says whether the values are
         # plausible over time, a map says whether they are in the right place.
         command += ["--plot-timeseries", "--plot-maps"]
+        command += ["--plot-workers", str(plot_workers)]
         if plot_years is not None:
             command += ["--plot-years", plot_years]
     if max_plots is not None:
@@ -710,4 +722,6 @@ def _validate_step(
         realm=realm,
         frequency=frequency,
         command=command,
+        # Only plotting spreads over processes; the checks run in one.
+        workers=plot_workers if plots else None,
     )

@@ -47,6 +47,9 @@ A plot reads every year it covers, so plotting all of a long run is slow.
 read. The time series shows those years alone, so it does not show drift over
 the run.
 
+The plots are drawn by 4 worker processes, one variable each at a time.
+`--plot-workers` changes that number.
+
 ## One realm, one frequency
 
 ```bash

@@ -244,7 +244,9 @@ def parse_run_log(text: str, outdir: str | None = None) -> dict[str | None, dict
             continue
 
         start = pending.pop(key, {})
-        workers = option(shlex.split(start.get("command", "")), "--workers")
+        argv = shlex.split(start.get("command", ""))
+        # A validation step names its workers --plot-workers.
+        workers = option(argv, "--workers") or option(argv, "--plot-workers")
         label = outcome_label(stage, returncode)
         outcome = {
             "key": key,
