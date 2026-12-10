@@ -202,7 +202,7 @@ variables:
 
   prveg_tavg-u-hxy-lnd: QINTR
 
-  raLeaf_tavg-u-hxy-lnd: (FATES_LEAFMAINTAR + (FATES_GROWTH_RESP * FATES_LEAFC_ALLOC
+  raLeaf_tavg-u-hxy-lnd: (FATES_LEAFMAINTAR + (FATES_GROWTH_RESP * FATES_LEAF_ALLOC
     / FATES_NPP))*FATES_FRACTION
 
   raLut_tavg-u-hxy-multi: (map_multi_dimension(FATES_GPP_LU, fates_levlanduse)- map_multi_dimension(FATES_NPP_LU, fates_levlanduse))*FATES_FRACTION
