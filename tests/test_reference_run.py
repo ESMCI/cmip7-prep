@@ -381,6 +381,28 @@ def test_validate_is_strict(case_dir, tmp_path):
     assert "--strict" in _command_of(plan, "validate-seaIce-mon")
 
 
+def test_validate_infers_diag_packs_by_default(case_dir, tmp_path):
+    """No enforcement option is added unless the caller supplies it."""
+    plan = _plan(case_dir, tmp_path / "out", realms=["aerosol"])
+    command = _command_of(plan, "validate-aerosol-mon")
+    assert "--enforce-diag-pack" not in command
+
+
+def test_validate_passes_enforced_diag_packs(case_dir, tmp_path):
+    """The reference runner forwards package enforcement to validation."""
+    plan = _plan(
+        case_dir,
+        tmp_path / "out",
+        realms=["aerosol"],
+        enforce_diag_packs=["aerocom", "cosp"],
+    )
+    command = _command_of(plan, "validate-aerosol-mon")
+    assert command[command.index("--enforce-diag-pack") + 1 :] == [
+        "aerocom",
+        "cosp",
+    ]
+
+
 def test_fx_reads_the_raw_history_files(case_dir, tmp_path):
     """The time series generator gives fields without a time axis no file
     of their own, and CLM writes some only to the first history file, so
