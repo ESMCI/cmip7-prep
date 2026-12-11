@@ -188,6 +188,18 @@ def parse_args() -> argparse.Namespace:
         help="Optional custom YAML mapping file",
     )
     parser.add_argument(
+        "--enforce-diag-pack",
+        dest="enforce_diag_pack",
+        nargs="+",
+        choices=["aerocom", "cosp"],
+        default=[],
+        help=(
+            "For NorESM, force one or both diagnostic packages to be validated as enabled"
+            "regardless of GenTS time-series evidence. Inferred COSP/AeroCom state is used "
+            "by default."
+        ),
+    )
+    parser.add_argument(
         "--timeseries-dir",
         default=None,
         help=(
@@ -502,12 +514,175 @@ def build_variable_provenance(
     return provenance
 
 
+def load_diag_pack_fields(model: str) -> dict[str, set[str]]:
+    """Load NorESM AeroCom/COSP fields used to infer package availability."""
+    if model != "noresm":
+        return {}
+
+    with packaged_mapping_resource("noresm_aerocom_cosp.yaml") as resource_path:
+        with open(resource_path, encoding="utf-8") as handle:
+            payload = yaml.safe_load(handle) or {}
+
+    if not isinstance(payload, dict):
+        raise ValueError(
+            f"Unsupported diagnostic-package YAML structure in {resource_path}"
+        )
+
+    pack_fields: dict[str, set[str]] = {}
+    for package in ("aerocom", "cosp"):
+        key = f"{package}_variables"
+        fields = payload.get(key)
+        if not isinstance(fields, list):
+            raise ValueError(f"Diagnostic-package YAML field {key!r} must be a list")
+        pack_fields[package] = {
+            str(field) for field in fields if isinstance(field, (str, int, float))
+        }
+    return pack_fields
+
+
+def detect_diag_pack_fields(
+    timeseries_dir: str | Path | None,
+    pack_fields: dict[str, set[str]],
+) -> dict[str, set[str]]:
+    """Match full package field lists against GenTS time-series filenames."""
+    detected = {package: set() for package in pack_fields}
+    if timeseries_dir is None:
+        return detected
+
+    directory = Path(timeseries_dir).expanduser()
+    if not directory.is_dir():
+        return detected
+
+    file_names = [path.name for path in directory.glob("*.nc") if path.is_file()]
+    for package, fields in pack_fields.items():
+        detected[package] = {
+            field
+            for field in fields
+            if any(_filename_contains_var(name, field) for name in file_names)
+        }
+    return detected
+
+
+def resolve_diag_pack_states(
+    model: str | Path | dict[str, set[str]] = "noresm",
+    timeseries_dir: str | Path | dict[str, set[str]] | None = None,
+    pack_fields: dict[str, set[str]] | set[str] | Sequence[str] | None = None,
+    enforced_packs: set[str] | Sequence[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Resolve NorESM AeroCom/COSP state and evidence independently."""
+    # Accept either the explicit API (model, directory, fields, enforced) or
+    # the convenient (directory, fields, enforced) form used by small callers.
+    if isinstance(model, dict) and isinstance(timeseries_dir, (str, Path)):
+        supplied_fields = model
+        supplied_timeseries = timeseries_dir
+        supplied_enforced = (
+            pack_fields
+            if isinstance(pack_fields, (set, list, tuple))
+            else enforced_packs
+        )
+        model = "noresm"
+        timeseries_dir = supplied_timeseries
+        pack_fields = supplied_fields
+        enforced_packs = supplied_enforced
+    elif isinstance(model, (str, Path)) and model not in {"noresm", "cesm"}:
+        supplied_timeseries = model
+        supplied_fields = (
+            timeseries_dir if isinstance(timeseries_dir, dict) else pack_fields
+        )
+        supplied_enforced = (
+            pack_fields
+            if isinstance(pack_fields, (set, list, tuple))
+            else enforced_packs
+        )
+        model = "noresm"
+        timeseries_dir = supplied_timeseries
+        pack_fields = supplied_fields
+        enforced_packs = supplied_enforced
+
+    if not isinstance(pack_fields, dict):
+        pack_fields = {}
+    if model != "noresm" or not pack_fields:
+        return {}
+
+    enforced = set(enforced_packs or ())
+    detected = detect_diag_pack_fields(timeseries_dir, pack_fields)
+    states: dict[str, dict[str, Any]] = {}
+    for package in ("aerocom", "cosp"):
+        if package not in pack_fields:
+            continue
+        fields = sorted(detected[package])
+        if package in enforced:
+            states[package] = {
+                "status": "on",
+                "mode": "enforced",
+                "detected_fields": fields,
+                "source": "--enforce-diag-pack",
+            }
+        else:
+            states[package] = {
+                "status": "on" if fields else "off",
+                "mode": "inferred",
+                "detected_fields": fields,
+                "source": "GenTS time series",
+            }
+    return states
+
+
+# Descriptive aliases keep the resolution API easy to discover.
+resolve_diag_packs = resolve_diag_pack_states
+resolve_diag_pack_statuses = resolve_diag_pack_states
+
+
+def classify_diag_pack_variables(
+    missing_variables: list[str],
+    mapping: Mapping,
+    frequency: str,
+    pack_fields: dict[str, set[str]],
+    active_packs: set[str] | Sequence[str] | dict[str, dict[str, Any]] | None,
+) -> list[dict[str, Any]]:
+    """Classify missing variables whose all relevant diagnostic packages are off."""
+    if isinstance(active_packs, dict):
+        active = {
+            package
+            for package, state in active_packs.items()
+            if isinstance(state, dict) and state.get("status") == "on"
+        }
+    else:
+        active = set(active_packs or ())
+
+    classified: list[dict[str, Any]] = []
+    for variable in sorted(set(missing_variables)):
+        source_fields = list(mapping.timeseries_source_vars(variable, frequency))
+        relevant = [
+            package
+            for package in ("aerocom", "cosp")
+            if package in pack_fields
+            and set(source_fields).intersection(pack_fields[package])
+        ]
+        if not relevant:
+            continue
+
+        disabled = [package for package in relevant if package not in active]
+        if disabled and len(disabled) == len(relevant):
+            classified.append(
+                {
+                    "variable": variable,
+                    "status": f"requires_{disabled[0]}",
+                    "packs": relevant,
+                    "disabled_packs": disabled,
+                    "source_fields": source_fields,
+                }
+            )
+    return classified
+
+
 def resolve_timeseries_dir(
     root_output_path: str | Path, realm: str, override: str | None = None
 ) -> Path | None:
     """Resolve the directory of time series files the CMORization read."""
     if override:
-        return Path(override).expanduser().resolve()
+        candidate = Path(override).expanduser().resolve()
+        return candidate if candidate.is_dir() else None
     root = Path(root_output_path).expanduser().resolve()
     # run_reference_case.py writes timeseries/ and cmor/ side by side under its
     # --outdir, and --root-output-path is that cmor/ directory.
@@ -894,11 +1069,15 @@ def write_markdown_summary(report: dict[str, Any], output_path: Path) -> None:
         f"- Realm: {report['scope']['realm']}",
         f"- Experiment: {report['scope']['experiment']}",
         f"- Frequency: {report['scope']['frequency']}",
-        f"- Expected variables: {report['counts']['expected_variables']}",
+        f"- Mapped variables: {report['counts']['mapped_variables']}",
+        f"- Expected variables (excluding inferred-off AeroCom/COSP): "
+        f"{report['counts']['expected_variables']}",
         f"- Produced variables: {report['counts']['produced_variables']}",
         f"- Variables with log errors: {report['counts']['variables_with_log_errors']}",
         f"- Mapping exists but variable not written: "
         f"{report['counts']['missing_variables']}",
+        f"- Requiring an inferred-off diagnostic package: "
+        f"{report['counts'].get('requires_diag_pack', 0)}",
         f"- Of those, variables whose source field the model did not write: "
         f"{report['counts'].get('missing_with_absent_source_fields', 0)}",
         f"- Mapped to another realm: {report['counts']['mapped_elsewhere']}",
@@ -908,9 +1087,43 @@ def write_markdown_summary(report: dict[str, Any], output_path: Path) -> None:
         f"{report['counts']['unmapped_requested_variables']}",
         f"- Redundant files: {report['counts']['redundant_files']}",
         "",
-        "## Variables With Log Errors",
+        "## Diagnostic Packages",
         "",
     ]
+    diag_packs = report.get("diag_packs", {})
+    if diag_packs:
+        for package, state in sorted(diag_packs.items()):
+            detected = ", ".join(state.get("detected_fields", [])) or "none"
+            lines.append(
+                f"- {package}: {state['status']} "
+                f"(mode={state['mode']}, source={state['source']}, "
+                f"detected fields: {detected})"
+            )
+    else:
+        lines.append("- No NorESM diagnostic-package inference applies.")
+    lines.extend(
+        [
+            "",
+            "## Variables Requiring an Inferred-Off Diagnostic Package",
+            "",
+        ]
+    )
+    if report.get("requires_diag_pack"):
+        for item in report["requires_diag_pack"]:
+            lines.append(
+                f"- {item['variable']} ({item['status']}): "
+                f"packs={', '.join(item['packs'])}; "
+                f"source fields={', '.join(item['source_fields'])}"
+            )
+    else:
+        lines.append("- None")
+    lines.extend(
+        [
+            "",
+            "## Variables With Log Errors",
+            "",
+        ]
+    )
     for variable in report["variables_with_log_errors"]:
         lines.append(f"- {variable}")
     lines.extend(["", "## Mapping Exists But Variable Not Written", ""])
@@ -1453,6 +1666,8 @@ def build_report(
     unmapped_requested_variables: list[str],
     missing_variable_diagnosis: list[dict[str, Any]],
     plot_years: tuple[int, int] | None = None,
+    requires_diag_pack: list[dict[str, Any]] | None = None,
+    diag_packs: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build the structured validation report payload."""
     variables_with_log_errors = sorted(
@@ -1460,10 +1675,23 @@ def build_report(
         for variable, records in log_records.items()
         if any(record.has_error for record in records)
     )
+    variables_with_log_errors_set = set(variables_with_log_errors)
     produced_variables = sorted(produced_files)
+    requires_diag_pack = [
+        item
+        for item in (requires_diag_pack or [])
+        if item["variable"] not in variables_with_log_errors_set
+    ]
+    requires_variables = {item["variable"] for item in requires_diag_pack}
+    mapped_variable_set = set(expected_variables)
     expected_but_not_produced = sorted(
-        set(expected_variables) - set(produced_variables)
+        (mapped_variable_set - set(produced_variables)) - requires_variables
     )
+    missing_variable_diagnosis = [
+        item
+        for item in missing_variable_diagnosis
+        if item["variable"] not in requires_variables
+    ]
     flattened_log_records = [
         asdict(record) for records in log_records.values() for record in records
     ]
@@ -1492,12 +1720,21 @@ def build_report(
             "source_id": args.source_id,
             "root_output_path": str(Path(args.root_output_path).expanduser().resolve()),
             "yaml_path": str(yaml_path),
+            "enforced_diag_packs": sorted(getattr(args, "enforce_diag_pack", [])),
         },
         "counts": {
-            "expected_variables": len(expected_variables),
+            "mapped_variables": len(mapped_variable_set),
+            "expected_variables": len(mapped_variable_set - requires_variables),
             "produced_variables": len(produced_variables),
             "variables_with_log_errors": len(variables_with_log_errors),
             "missing_variables": len(expected_but_not_produced),
+            "requires_diag_pack": len(requires_diag_pack),
+            "requires_aerocom": sum(
+                item["status"] == "requires_aerocom" for item in requires_diag_pack
+            ),
+            "requires_cosp": sum(
+                item["status"] == "requires_cosp" for item in requires_diag_pack
+            ),
             "missing_with_absent_source_fields": sum(
                 bool(item["fields_absent"]) for item in missing_variable_diagnosis
             ),
@@ -1522,6 +1759,8 @@ def build_report(
         "inspection_errors": inspection_errors,
         "redundant_files": redundant_files,
         "plots": plot_outputs,
+        "diag_packs": diag_packs or {},
+        "requires_diag_pack": requires_diag_pack,
         # The years the plots cover, or None when they cover every year.
         "plot_years": list(plot_years) if plot_years else None,
     }
@@ -1530,11 +1769,25 @@ def build_report(
 def print_summary(report: dict[str, Any]) -> None:
     """Print a concise terminal summary."""
     print(
-        f"Validated {report['counts']['expected_variables']} expected variables; "
+        f"Validated {report['counts']['mapped_variables']} mapped variables; "
+        f"{report['counts']['expected_variables']} expected after inferred-off "
+        f"AeroCom/COSP exclusions; "
         f"found {report['counts']['produced_variables']} produced, "
         f"{report['counts']['variables_with_log_errors']} with log errors, "
         f"{report['counts']['missing_variables']} missing."
     )
+    if report["counts"].get("requires_diag_pack"):
+        print(
+            "Variables requiring an inferred-off diagnostic package: "
+            f"{report['counts']['requires_diag_pack']}."
+        )
+    for package, state in report.get("diag_packs", {}).items():
+        detected = ", ".join(state.get("detected_fields", [])) or "none"
+        print(
+            f"{package}: {state['status']} "
+            f"(mode={state['mode']}, source={state['source']}, "
+            f"detected_fields={detected})"
+        )
     print(
         f"Mapped to another realm: {report['counts']['mapped_elsewhere']}; "
         f"not found in shared output: "
@@ -1545,6 +1798,13 @@ def print_summary(report: dict[str, Any]) -> None:
         print("Variables with log errors:")
         for variable in report["variables_with_log_errors"]:
             print(f"  - {variable}")
+    if report.get("requires_diag_pack"):
+        print("Variables requiring an inferred-off diagnostic package:")
+        for item in report["requires_diag_pack"]:
+            print(
+                f"  - {item['variable']} ({item['status']}): "
+                f"source fields={', '.join(item['source_fields'])}"
+            )
     if report["expected_but_not_produced"]:
         reasons = {
             item["variable"]: item["reason"]
@@ -1679,18 +1939,50 @@ def main() -> int:
     timeseries_dir = resolve_timeseries_dir(
         args.root_output_path, args.realm, args.timeseries_dir
     )
+    pack_fields = load_diag_pack_fields(args.model)
+    diag_packs = resolve_diag_pack_states(
+        args.model,
+        timeseries_dir,
+        pack_fields,
+        getattr(args, "enforce_diag_pack", []),
+    )
+    active_packs = {
+        package for package, state in diag_packs.items() if state["status"] == "on"
+    }
+    variables_with_log_errors = {
+        variable
+        for variable, records in log_records.items()
+        if any(record.has_error for record in records)
+    }
+    missing_variables_for_classification = [
+        variable
+        for variable in missing_variables
+        if variable not in variables_with_log_errors
+    ]
+    requires_diag_pack = classify_diag_pack_variables(
+        missing_variables_for_classification,
+        selected_mapping,
+        args.frequency,
+        pack_fields,
+        active_packs,
+    )
+    requires_variables = {item["variable"] for item in requires_diag_pack}
+    ordinary_missing_variables = [
+        variable for variable in missing_variables if variable not in requires_variables
+    ]
+
     missing_variable_diagnosis = []
-    if missing_variables and timeseries_dir is None:
+    if ordinary_missing_variables and timeseries_dir is None:
         logger.warning(
             "No time series directory was found for realm %s, so the %d "
             "variables that were not written are reported without a reason. "
             "Pass --timeseries-dir to validate_cmor_output.py to name it.",
             args.realm,
-            len(missing_variables),
+            len(ordinary_missing_variables),
         )
-    elif missing_variables:
+    elif ordinary_missing_variables:
         missing_variable_diagnosis = diagnose_missing_variables(
-            missing_variables,
+            ordinary_missing_variables,
             selected_mapping,
             timeseries_dir,
             args.model,
@@ -1712,6 +2004,8 @@ def main() -> int:
         unmapped_requested_variables,
         missing_variable_diagnosis,
         plot_years=args.plot_years,
+        requires_diag_pack=requires_diag_pack,
+        diag_packs=diag_packs,
     )
 
     write_json_report(report, report_dir / "validation_summary.json")
@@ -1732,6 +2026,19 @@ def main() -> int:
         ]
         or [{"variable": variable} for variable in report["expected_but_not_produced"]],
         report_dir / "missing_variables.csv",
+    )
+    write_csv_rows(
+        [
+            {
+                "variable": item["variable"],
+                "status": item["status"],
+                "packs": "; ".join(item["packs"]),
+                "disabled_packs": "; ".join(item["disabled_packs"]),
+                "source_fields": "; ".join(item["source_fields"]),
+            }
+            for item in report["requires_diag_pack"]
+        ],
+        report_dir / "requires_diag_pack.csv",
     )
     write_csv_rows(report["mapped_elsewhere"], report_dir / "mapped_elsewhere.csv")
     write_csv_rows(
