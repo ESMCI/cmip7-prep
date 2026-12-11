@@ -169,6 +169,18 @@ def parse_arguments():
         ),
     )
     selection.add_argument(
+        "--enforce-diag-pack",
+        dest="enforce_diag_pack",
+        nargs="+",
+        choices=["aerocom", "cosp"],
+        default=[],
+        help=(
+            "For NorESM, force one or both diagnostic packages on for every "
+            "validation step. Without this option, AeroCom and COSP are "
+            "inferred independently from GenTS time-series files."
+        ),
+    )
+    selection.add_argument(
         "--years",
         default=None,
         help=(
@@ -872,6 +884,10 @@ def main():
             logger.info("The selected validation reports contain no missing variables")
             return
 
+    diag_pack_kwargs = {}
+    if args.enforce_diag_pack:
+        diag_pack_kwargs["enforce_diag_packs"] = args.enforce_diag_pack
+
     try:
         plan = build_plan(
             case_dir=case_dir,
@@ -898,6 +914,7 @@ def main():
             variables=variables,
             refresh_full_validation=args.missing_only,
             scripts_dir=_LOCAL_PATH,
+            **diag_pack_kwargs,
         )
     except ValueError as exc:
         logger.error("%s", exc)

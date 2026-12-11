@@ -101,6 +101,28 @@ Use `--frequencies fx` to repair only fixed fields. These read the realm's raw
 history directory directly, without generating time series; the necessary
 history files must still be present.
 
+## Enforce NorESM diagnostic packages
+
+Whether NorESM AeroCom and COSP diagnostic packages have been enabled for an experiment is inferred independently by default.
+Validation matches the full package field lists against the resolved
+`timeseries/<realm>/` GenTS filenames. With no matching field, or no resolvable
+timeseries directory, inferred as COSP or AeroCom not being enabled.
+
+Force one or both packages to be validated as they were enabled:
+
+```bash
+--enforce-diag-pack aerocom cosp
+```
+
+Enforcement takes precedence over inference. The option can be used with
+`run_reference_case.py` or directly with `validate_cmor_output.py`.
+
+An inferred-off package's missing variables are reported as informational
+`requires_aerocom` or `requires_cosp` entries. They do not fail `--strict` and
+are excluded from `missing_variables.csv` and `--missing-only`. An enforced
+package is ordinary missing-variable behavior: missing output fails
+`--strict`, and its variables are eligible for `--missing-only`.
+
 ## Check the output files join up
 
 Each variable's files should cover its period exactly once. This opens them and

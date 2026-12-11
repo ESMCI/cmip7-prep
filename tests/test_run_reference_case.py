@@ -31,6 +31,75 @@ from run_reference_case import (
 from cmip7_prep.reference_run import Plan, Step
 
 
+def test_parse_arguments_accepts_enforced_diag_packs(monkeypatch, tmp_path):
+    """The runner accepts package enforcement."""
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_reference_case.py",
+            "--case-dir",
+            str(tmp_path),
+            "--outdir",
+            str(tmp_path / "out"),
+            "--model",
+            "noresm",
+            "--model-res",
+            "NorESM3-LM",
+            "--experiment",
+            "piControl",
+            "--data-version",
+            "v20200101",
+            "--enforce-diag-pack",
+            "aerocom",
+            "cosp",
+        ],
+    )
+
+    args = run_reference_case.parse_arguments()
+
+    assert args.enforce_diag_pack == ["aerocom", "cosp"]
+
+
+def test_main_passes_enforced_diag_packs_to_build_plan(monkeypatch, tmp_path):
+    """The runner forwards supplied package choices only to validation planning."""
+    monkeypatch.setattr(run_reference_case, "_start_run_log", lambda _: tmp_path)
+    monkeypatch.setattr(run_reference_case, "validate_cv", lambda *_: None)
+    captured = {}
+
+    def fake_build_plan(**kwargs):
+        captured.update(kwargs)
+        return Plan(steps=[Step("validate-aerosol-mon", "validate", "aerosol", [])])
+
+    monkeypatch.setattr(run_reference_case, "build_plan", fake_build_plan)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "run_reference_case.py",
+            "--case-dir",
+            str(tmp_path),
+            "--outdir",
+            str(tmp_path / "out"),
+            "--model",
+            "noresm",
+            "--model-res",
+            "NorESM3-LM",
+            "--experiment",
+            "piControl",
+            "--data-version",
+            "v20200101",
+            "--dry-run",
+            "--enforce-diag-pack",
+            "cosp",
+        ],
+    )
+
+    run_reference_case.main()
+
+    assert captured["enforce_diag_packs"] == ["cosp"]
+
+
 class TestCountsAsDone:
     """Tests for which finished steps a later resume should skip."""
 

@@ -158,6 +158,7 @@ def build_variable_rows(
     diagnosis = {
         item["variable"]: item for item in report.get("missing_variable_diagnosis", [])
     }
+    requires = {item["variable"]: item for item in report.get("requires_diag_pack", [])}
 
     error_lines: dict[str, list[str]] = {}
     for record in report.get("log_records", []):
@@ -196,6 +197,8 @@ def build_variable_rows(
         # written and so is in both sets.  The log error is the useful half.
         if variable in with_errors:
             status = "error"
+        elif variable in requires:
+            status = requires[variable]["status"]
         elif variable in missing:
             status = "missing"
         elif zero_dims:
@@ -217,6 +220,10 @@ def build_variable_rows(
                 "missing_reason": (diagnosis.get(variable) or {}).get("reason"),
                 "fields_absent": (diagnosis.get(variable) or {}).get(
                     "fields_absent", []
+                ),
+                "diagnostic_packs": (requires.get(variable) or {}).get("packs", []),
+                "diagnostic_source_fields": (requires.get(variable) or {}).get(
+                    "source_fields", []
                 ),
                 "include_patterns": (diagnosis.get(variable) or {}).get(
                     "include_patterns", []
@@ -311,6 +318,8 @@ def build_site_data(
                 "problem_counts": problem_counts(report),
                 "inspection_errors": report.get("inspection_errors", []),
                 "mapped_elsewhere": report.get("mapped_elsewhere", []),
+                "diag_packs": report.get("diag_packs", {}),
+                "requires_diag_pack": report.get("requires_diag_pack", []),
                 "unmapped_requested_variables": report.get(
                     "unmapped_requested_variables", []
                 ),
@@ -426,6 +435,8 @@ tr:last-child td { border-bottom: none; }
 .badge.ok { color: var(--ok); background: var(--ok-bg); }
 .badge.error { color: var(--error); background: var(--error-bg); }
 .badge.missing { color: var(--missing); background: var(--missing-bg); }
+.badge.requires_aerocom,
+.badge.requires_cosp { color: var(--accent); background: var(--bg); border: 1px solid var(--border); }
 .badge.empty { color: var(--missing); background: var(--missing-bg); outline: 1px dashed var(--missing); outline-offset: -1px; }
 .badge.neutral { color: var(--muted); background: var(--bg); border: 1px solid var(--border); }
 .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--border); min-width: 120px; }
@@ -435,6 +446,7 @@ tr:last-child td { border-bottom: none; }
 .bar span.ok { background: var(--ok); }
 .bar span.error { background: var(--error); }
 .bar span.missing { background: var(--missing); }
+.bar span.requires { background: var(--muted); }
 details.subset { margin-bottom: 0.75rem; }
 details.subset > summary {
   cursor: pointer;
@@ -585,7 +597,9 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
     error: "Error",
     missing: "Missing",
     empty: "Empty",
-    mapped_elsewhere: "Mapped elsewhere"
+    mapped_elsewhere: "Mapped elsewhere",
+    requires_aerocom: "Requires AeroCom",
+    requires_cosp: "Requires COSP"
   };
 
   function el(tag, attrs, children) {
@@ -613,12 +627,14 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
 
   function progressBar(counts) {
     var expected = counts.expected_variables || 0;
+    var mapped = counts.mapped_variables || 0;
     var errors = counts.variables_with_log_errors || 0;
     var missing = counts.missing_variables || 0;
     var ok = Math.max(expected - errors - missing, 0);
-    var total = Math.max(expected, ok + errors + missing, 1);
-    var bar = el("div", { "class": "bar", title: ok + " ok / " + errors + " errors / " + missing + " missing" });
-    [["ok", ok], ["error", errors], ["missing", missing]].forEach(function (part) {
+    var requires = counts.requires_diag_pack || 0;
+    var total = Math.max(mapped, ok + errors + missing + requires, 1);
+    var bar = el("div", { "class": "bar", title: ok + " ok / " + errors + " errors / " + missing + " missing / " + requires + " require AeroCom/COSP" });
+    [["ok", ok], ["error", errors], ["missing", missing], ["requires", requires]].forEach(function (part) {
       if (part[1] > 0) {
         var span = el("span", { "class": part[0] });
         span.style.width = (100 * part[1] / total) + "%";
@@ -631,8 +647,8 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
   function renderOverviewTable() {
     var table = el("table");
     var head = el("tr");
-    var NUMERIC = { Expected: true, Produced: true, Errors: true, Missing: true };
-    ["Subset", "Expected", "Produced", "Errors", "Missing", "Status", "Validated"].forEach(function (label) {
+    var NUMERIC = { Mapped: true, Expected: true, Produced: true, Errors: true, Missing: true };
+    ["Subset", "Mapped", "Expected", "Produced", "Errors", "Missing", "Status", "Validated"].forEach(function (label) {
       head.appendChild(el("th", NUMERIC[label] ? { "class": "num", text: label } : { text: label }));
     });
     table.appendChild(el("thead", {}, [head]));
@@ -641,6 +657,7 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       var counts = subset.counts || {};
       var row = el("tr");
       row.appendChild(el("td", { text: subsetLabel(subset) }));
+      row.appendChild(el("td", { "class": "num", text: counts.mapped_variables != null ? counts.mapped_variables : "–" }));
       row.appendChild(el("td", { "class": "num", text: counts.expected_variables != null ? counts.expected_variables : "–" }));
       row.appendChild(el("td", { "class": "num", text: counts.produced_variables != null ? counts.produced_variables : "–" }));
       row.appendChild(el("td", { "class": "num", text: counts.variables_with_log_errors != null ? counts.variables_with_log_errors : "–" }));
@@ -675,6 +692,8 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       var errors = subset.variables.filter(function (v) { return v.status === "error"; });
       var missing = subset.variables.filter(function (v) { return v.status === "missing"; });
       var empty = subset.variables.filter(function (v) { return v.status === "empty"; });
+      var requiresAeroCom = subset.variables.filter(function (v) { return v.status === "requires_aerocom"; });
+      var requiresCosp = subset.variables.filter(function (v) { return v.status === "requires_cosp"; });
       var elsewhere = subset.mapped_elsewhere || [];
       var unmapped = subset.unmapped_requested_variables || [];
       var elsewhereMissing = elsewhere.filter(function (v) { return !v.found_in_output; });
@@ -688,6 +707,17 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       if (scope.ensemble_member) {
         body.appendChild(el("div", { "class": "scopeline", text: "Ensemble member: " + scope.ensemble_member }));
       }
+      var diagPacks = subset.diag_packs || {};
+      ["aerocom", "cosp"].forEach(function (pack) {
+        if (!diagPacks[pack]) { return; }
+        var state = diagPacks[pack];
+        var detected = (state.detected_fields || []).join(", ") || "none";
+        body.appendChild(el("div", {
+          "class": "scopeline",
+          text: pack + ": " + state.status + " (" + state.mode + ", source: " + state.source +
+            ", detected fields: " + detected + ")"
+        }));
+      });
 
       if (errors.length > 0) {
         body.appendChild(el("h3", { text: "Variables with CMOR log errors (" + errors.length + ")" }));
@@ -700,6 +730,19 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
           if (v.missing_reason) {
             entry.appendChild(el("span", { "class": "reason", text: v.missing_reason }));
           }
+          return entry;
+        })));
+      }
+      var required = requiresAeroCom.concat(requiresCosp);
+      if (required.length > 0) {
+        body.appendChild(el("h3", { text: "Requires an inferred-off diagnostic package (" + required.length + ")" }));
+        body.appendChild(el("ul", { "class": "issue-list" }, required.map(function (v) {
+          var entry = el("li", {}, [el("span", { "class": "mono", text: v.name })]);
+          entry.appendChild(el("span", {
+            "class": "reason",
+            text: "Status: " + v.status +
+              "; source fields: " + ((v.diagnostic_source_fields || []).join(", ") || "none")
+          }));
           return entry;
         })));
       }
@@ -739,6 +782,8 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
 
       var summaryText = subsetLabel(subset) + " — " + errors.length + " errors, " + missing.length + " missing";
       if (empty.length > 0) { summaryText += ", " + empty.length + " empty"; }
+      if (requiresAeroCom.length > 0) { summaryText += ", " + requiresAeroCom.length + " requires AeroCom"; }
+      if (requiresCosp.length > 0) { summaryText += ", " + requiresCosp.length + " requires COSP"; }
       if (elsewhere.length > 0) { summaryText += ", " + elsewhere.length + " mapped elsewhere"; }
       if (unmapped.length > 0) { summaryText += ", " + unmapped.length + " unmapped"; }
       var details = el("details", { "class": "subset" }, [
@@ -1139,6 +1184,8 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       ["error", "Error"],
       ["missing", "Missing"],
       ["empty", "Empty"],
+      ["requires_aerocom", "Requires AeroCom"],
+      ["requires_cosp", "Requires COSP"],
       ["mapped_elsewhere", "Mapped elsewhere"]
     ].forEach(function (pair) {
       statusSelect.appendChild(el("option", { value: pair[0], text: pair[1] }));
@@ -1210,6 +1257,12 @@ tr.step-group td { font-weight: 600; padding-top: 14px; }
       );
     } else {
       card.appendChild(el("div", { "class": "prov", text: provenanceText(variable.provenance) }));
+      if ((variable.diagnostic_packs || []).length > 0) {
+        card.appendChild(el("div", { "class": "prov", text:
+          "Diagnostic packages: " + variable.diagnostic_packs.join(", ") +
+          "; source fields: " + ((variable.diagnostic_source_fields || []).join(", ") || "none")
+        }));
+      }
       if (variable.missing_reason) {
         card.appendChild(el("div", { "class": "errbox" }, [
           el("div", { text: variable.missing_reason })

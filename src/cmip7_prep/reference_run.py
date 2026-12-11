@@ -237,6 +237,7 @@ def build_plan(
     plot_workers: int = PLOT_WORKERS,
     variables: Sequence[str] | TMapping[str, Sequence[str]] | None = None,
     refresh_full_validation: bool = False,
+    enforce_diag_packs: Sequence[str] | None = None,
     scripts_dir: os.PathLike | str = "scripts",
 ) -> Plan:
     """Return the full plan for one reference-case run.
@@ -272,6 +273,10 @@ def build_plan(
     ``refresh_full_validation`` validates all variables in each selected
     realm and frequency, even when generation is limited by ``variables``.
 
+    ``enforce_diag_packs`` passes package-enforcement choices to every NorESM
+    validation step.  With no option, package state is inferred from GenTS
+    time-series files.
+
     ``years`` is passed through to gen_timeseries.py as ``--years-spec`` and so
     uses its format, ``first:last:increment``.
 
@@ -283,6 +288,12 @@ def build_plan(
     unknown = [stage for stage in stages if stage not in STAGES]
     if unknown:
         raise ValueError(f"Unknown stage(s) {unknown}; choose from {list(STAGES)}")
+    for package in enforce_diag_packs or []:
+        if package not in {"aerocom", "cosp"}:
+            raise ValueError(
+                f"Unknown diagnostic package {package!r}; "
+                "choose from ['aerocom', 'cosp']"
+            )
     if plot_years is not None:
         if not plots:
             raise ValueError("--plot-years limits the plots, so it needs --plots")
@@ -444,6 +455,7 @@ def build_plan(
                     max_plots=max_plots,
                     source_id=source_id_for_resolution(model, model_res),
                     variables=None if refresh_full_validation else fx_variables,
+                    enforce_diag_packs=enforce_diag_packs,
                 )
             )
 
@@ -490,6 +502,7 @@ def build_plan(
                             if refresh_full_validation
                             else variables_by_frequency[frequency]
                         ),
+                        enforce_diag_packs=enforce_diag_packs,
                     )
                 )
 
@@ -682,6 +695,7 @@ def _validate_step(
     plot_years=None,
     plot_workers=1,
     variables=None,
+    enforce_diag_packs=None,
 ) -> Step:
     """Return the validate_cmor_output.py step for one realm and frequency."""
     command = [
@@ -701,6 +715,8 @@ def _validate_step(
         str(cmor_root),
         "--strict",
     ]
+    if enforce_diag_packs:
+        command += ["--enforce-diag-pack", *enforce_diag_packs]
     if variant_label:
         command += ["--ensemble-member", variant_label]
     if plots:

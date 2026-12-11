@@ -63,7 +63,8 @@ change the full reports used by `--missing-only`. An explicit validator
 | `run_report_<years>.json` | each step of a run over those years: its result, time, workers and command |
 | `validation_summary.md` | the counts, and the variables behind each count |
 | `validation_summary.json` | the same content, for a machine to read |
-| `missing_variables.csv` | the variables the data request asked for that were not produced |
+| `missing_variables.csv` | ordinary missing variables; NorESM variables requiring an inferred-off diagnostic package are excluded |
+| `requires_diag_pack.csv` | NorESM variables requiring AeroCom or COSP package |
 | `log_records.csv` | one row per CMOR log, with its error lines |
 | `dimension_inventory.csv` | the dimensions and sizes each produced variable came out with |
 | `redundant_files.csv` | files whose period another file already covers |
@@ -71,6 +72,21 @@ change the full reports used by `--missing-only`. An explicit validator
 
 `index.html` and the run reports sit at the top of `validation_reports/` and
 the rest sit inside each subset directory.
+
+For NorESM, validation infers AeroCom and COSP independently from matching
+GenTS time-series filenames. `validation_summary.json` records both packages
+under `diag_packs`, with `status`, `mode`, detected fields and evidence source.
+If neither a matching field nor `--enforce-diag-pack aerocom` or
+`--enforce-diag-pack cosp` marks a package on, missing variables that depend
+only on that package are informational `requires_aerocom` or `requires_cosp`
+entries. They do not fail `--strict` and are not written to
+`missing_variables.csv`, so `--missing-only` does not retry them. An enforced
+package is treated as on regardless of time-series evidence, and its missing
+outputs follow ordinary missing-variable behavior.
+
+An absent or unresolved timeseries directory is interpreted as no inferred
+package evidence, so its package-dependent variables are off when inference is
+used. This inference and enforcement has no effect for CESM.
 
 ### The run logs
 
@@ -223,9 +239,18 @@ Start with the plain-text summary:
 cat <outdir>/cmor/validation_reports/noresm_seaIce_piControl_mon/validation_summary.md
 ```
 
-It gives four counts — expected, produced, with log errors, missing — and then
-lists the variables behind each. `missing_variables.csv` is the list on its own,
-one per line, which is usually the number worth attention.
+It distinguishes **mapped** variables (all requested variables mapped in this
+realm) from **expected** variables (mapped variables excluding unwritten output
+requiring an inferred-off AeroCom/COSP package). Expected equals produced plus
+ordinary missing. Log errors are reported separately and may overlap either
+category; they are not added to that total. The HTML overview shows both mapped
+and expected counts.
+
+The JSON `counts.expected_variables` uses this adjusted count. The top-level
+`expected_variables` list retains the full mapped selection for compatibility
+and to keep optional-package variables visible in the reports.
+`missing_variables.csv` contains the ordinary missing variables, one per line,
+which is usually the number worth attention.
 
 For the browsable version, open
 `<outdir>/cmor/validation_reports/index.html` in a browser. It needs no web
