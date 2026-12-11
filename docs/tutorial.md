@@ -89,7 +89,9 @@ tail -f ~/reference_run.log
   five ten-year files per variable rather than one fifty-year file. Which times
   belong to a window is decided by the data's own time axis, so renamed or
   differently split time series make no difference. Leaving it out puts
-  everything in one file.
+  everything in one file. Land ice requires it: CISM stamps a year's record at
+  the end of that year, and the years tell the record written at the start of a
+  run from a year of output.
 
 `--variant-label`
 : The ensemble member, such as `r1i1p1f1`. Needed for output you intend to

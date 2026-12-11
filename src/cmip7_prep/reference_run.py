@@ -28,7 +28,7 @@ from .grids import MODEL_RESOLUTIONS
 from .include_patterns import all_include_patterns, load_include_patterns
 from .mapping_compat import Mapping
 from .regrid_maps import load_regrid_maps, resolve_by_resolution
-from .time_windows import year_range
+from .time_windows import YEARS_NEEDED, needs_years, year_range
 
 # Which component directory holds each realm's history files.  Mirrors
 # REALM_COMPONENT_MAP in scripts/cmor_driver.py.
@@ -363,6 +363,13 @@ def build_plan(
             )
         if not realm_frequencies and not fx_without_streams:
             continue
+        if (
+            needs_years(realm)
+            and years is None
+            and realm_frequencies
+            and {"timeseries", "cmor"} & set(stages)
+        ):
+            raise ValueError(f"--years is required for {realm}. {YEARS_NEEDED}")
 
         sheet = ice_sheet or DEFAULT_ICE_SHEET if realm == "landIce" else None
         ts_dir = timeseries_root / realm

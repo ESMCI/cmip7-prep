@@ -8,9 +8,17 @@ serves both scripts.
 The dataset's own time axis decides which times belong to a window. A renamed
 file makes no difference, and neither do time series built in pieces of a
 different size.
+
+CISM stamps a year's record at the end of that year: the record stamped
+1971-01-01 holds 1970. ``is_stamped_at_end`` recognises such output. Both
+steps then place each time in the year that ends at it: ``stamp_years`` gives
+the time series step the stamps to collect, and ``select_years`` is told so
+with ``stamped_at_end``.
 """
 
 from __future__ import annotations
+
+import datetime
 
 import numpy as np
 
@@ -60,18 +68,77 @@ def year_range(spec: str) -> tuple[int, int]:
     return first, last
 
 
-def select_years(dataset, first: int, last: int):
+def has_time_bounds(dataset) -> bool:
+    """Say whether a dataset carries bounds for its time axis.
+
+    The bounds are the variable its time coordinate names in a ``bounds``
+    attribute, or one called ``time_bounds`` or ``time_bnds``.
+    """
+    names = ["time_bounds", "time_bnds"]
+    if "time" in dataset.variables:
+        names.append(dataset["time"].attrs.get("bounds"))
+    return any(name in dataset.variables for name in names if name)
+
+
+def is_stamped_at_end(realm: str, dataset) -> bool:
+    """Say whether a realm's times mark the end of the period they hold.
+
+    Land ice without time bounds is the one case: CISM writes no bounds and
+    stamps a year's record on 1 January of the next year.
+    """
+    return realm == "landIce" and not has_time_bounds(dataset)
+
+
+# Said by every script that refuses land ice without its years.
+YEARS_NEEDED = (
+    "Land ice is processed only with the years to take given, for example "
+    "1970:1979:10. CISM stamps a year's record at the end of that year, and "
+    "without the years the record it writes at the start of a run is taken "
+    "for a year of output."
+)
+
+
+def needs_years(realm: str) -> bool:
+    """Say whether a realm is processed only with the years to take given.
+
+    Land ice is. The years say which stamps hold output of the run, and that
+    leaves out the record CISM writes at the start of a run.
+    """
+    return realm == "landIce"
+
+
+def stamp_years(first: int, last: int, stamped_at_end: bool = False):
+    """Return the first and last year of the stamps that hold years first..last.
+
+    Yearly output stamped at the end of its year is stamped one year later, so
+    1970..1979 is held by the stamps of 1971..1980. Other output is stamped in
+    the year it holds.
+    """
+    if stamped_at_end:
+        return first + 1, last + 1
+    return first, last
+
+
+def select_years(dataset, first: int, last: int, stamped_at_end: bool = False):
     """Return the part of a dataset whose times fall in the years first..last.
 
     The years come from the time axis itself, so the calendar and the way the
     time series files were split make no difference. The result is None when
     the window holds nothing, and the caller then says so rather than writing
     an empty file.
+
+    With ``stamped_at_end`` a time marks the end of its period, so it belongs
+    to the year that ends at it: 1971-01-01 is in 1970. The record a model
+    writes at the start of a run then belongs to the year before the run, and
+    no window of the run's own years holds it.
     """
     if "time" not in getattr(dataset, "dims", ()):
         return dataset
-    years = dataset["time"].dt.year
-    keep = np.flatnonzero(((years >= first) & (years <= last)).values)
+    times = dataset["time"].to_index()
+    if stamped_at_end:
+        times = times - datetime.timedelta(seconds=1)
+    years = np.asarray(times.year)
+    keep = np.flatnonzero((years >= first) & (years <= last))
     if keep.size == 0:
         return None
     return dataset.isel(time=keep)

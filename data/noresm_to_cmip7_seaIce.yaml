@@ -222,7 +222,7 @@ variables:
 
   sisndmasssi_tavg-u-hxy-si: sisndmasssi
 
-  sisndmasswind_tavg-u-hxy-si: sisndmasswind
+  #sisndmasswind_tavg-u-hxy-si: sisndmasswind - currently there is a bug in CICE
 
   sisnhc_tavg-u-hxy-si:
     formula:

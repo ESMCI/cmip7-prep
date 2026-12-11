@@ -88,7 +88,13 @@ from cmip7_prep.output_files import remove_superseded
 from cmip7_prep.step_exit import NOTHING_TO_WRITE
 from cmip7_prep.worker_lifetime import die_with_parent
 from cmip7_prep.variable_selection import assemble_yaml_defined_cmip_vars
-from cmip7_prep.time_windows import select_years, year_windows
+from cmip7_prep.time_windows import (
+    YEARS_NEEDED,
+    is_stamped_at_end,
+    needs_years,
+    select_years,
+    year_windows,
+)
 from cmip7_prep.variable_ref import VariableRef
 
 # The only logging configuration in the package: library modules attach
@@ -735,7 +741,15 @@ def process_one_var(
             # window's worth, and the output file covers that window.
             if window is not None:
                 first, last = window
-                windowed = select_years(ds_native, first, last)
+                # CISM writes no time bounds and stamps a year's record at the
+                # end of that year, so a land-ice time belongs to the year
+                # that ends at it.  The record at the start of the run then
+                # falls before the first window: no time step has been taken
+                # in it, and its fluxes are zero.
+                stamped_at_end = is_stamped_at_end(realm, ds_native)
+                windowed = select_years(
+                    ds_native, first, last, stamped_at_end=stamped_at_end
+                )
                 if windowed is None:
                     logger.warning(
                         "%s has no data in years %d-%d; no file written",
@@ -1236,6 +1250,9 @@ def main():
         # A time-invariant field has no years to split.
         if args.years and fx_mode:
             logger.info("Ignoring --years: fx variables have no time axis")
+        if needs_years(realm) and not args.years and not fx_mode:
+            logger.error("--years is required for %s. %s", realm, YEARS_NEEDED)
+            sys.exit(2)
         if args.years and not fx_mode:
             try:
                 windows = year_windows(args.years)
