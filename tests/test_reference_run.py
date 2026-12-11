@@ -158,7 +158,7 @@ def test_source_id_for_resolution_uses_the_default_without_a_list(monkeypatch):
 
 def test_covers_every_realm_by_default(case_dir, tmp_path):
     """One timeseries step per realm, when no realms are named."""
-    plan = _plan(case_dir, tmp_path / "out")
+    plan = _plan(case_dir, tmp_path / "out", years="1:10:10")
     timeseries = plan.for_stage("timeseries")
     assert {step.realm for step in timeseries} == set(realms_for("noresm"))
     assert len(timeseries) == 6
@@ -336,7 +336,9 @@ def test_no_years_spec_when_not_asked_for(case_dir, tmp_path):
 
 def test_ice_sheet_only_for_landice(case_dir, tmp_path):
     """landIce gets --ice-sheet; other realms do not."""
-    plan = _plan(case_dir, tmp_path / "out", realms=["landIce", "seaIce"])
+    plan = _plan(
+        case_dir, tmp_path / "out", realms=["landIce", "seaIce"], years="1:10:10"
+    )
     assert "--ice-sheet" in _command_of(plan, "timeseries-landIce")
     assert "--ice-sheet" not in _command_of(plan, "timeseries-seaIce")
 
@@ -349,7 +351,9 @@ def test_ice_sheet_can_be_chosen(case_dir, tmp_path):
     Antarctic streams to process.
     """
     _write_history_files_for_ice_sheet(case_dir, "ais")
-    plan = _plan(case_dir, tmp_path / "out", realms=["landIce"], ice_sheet="ais")
+    plan = _plan(
+        case_dir, tmp_path / "out", realms=["landIce"], ice_sheet="ais", years="1:10:10"
+    )
     command = _command_of(plan, "timeseries-landIce")
     assert command[command.index("--ice-sheet") + 1] == "ais"
 
@@ -779,7 +783,7 @@ def test_malformed_plot_years_are_refused_before_anything_runs(case_dir, tmp_pat
 
 def test_every_step_has_a_distinct_log_name(case_dir, tmp_path):
     """Logs cannot overwrite one another."""
-    plan = _plan(case_dir, tmp_path / "out")
+    plan = _plan(case_dir, tmp_path / "out", years="1:10:10")
     names = [step.log_name for step in plan.steps]
     assert len(names) == len(set(names))
 
@@ -886,7 +890,7 @@ def test_an_unknown_resolution_is_rejected(case_dir, tmp_path):
 @pytest.mark.parametrize("realm", realms_for("noresm"))
 def test_every_realm_is_given_it(case_dir, tmp_path, realm):
     """Each realm's CMOR steps carry it, not just the atmosphere's."""
-    plan = _plan(case_dir, tmp_path / "out", realms=[realm])
+    plan = _plan(case_dir, tmp_path / "out", realms=[realm], years="1:10:10")
     steps = plan.for_stage("cmor")
     assert steps
     for step in steps:
@@ -902,7 +906,7 @@ def test_no_step_carries_a_derived_grid(case_dir, tmp_path):
     cmor_driver.py derives that from --model and --realm, so a plan that
     passed one would mean two places deciding the same thing.
     """
-    plan = _plan(case_dir, tmp_path / "out")
+    plan = _plan(case_dir, tmp_path / "out", years="1:10:10")
     for step in plan.steps:
         assert "--resolution" not in step.command
         assert "tnx1v4" not in step.command
@@ -911,11 +915,29 @@ def test_no_step_carries_a_derived_grid(case_dir, tmp_path):
 
 def test_landice_runs_every_stage_without_extra_input(case_dir, tmp_path):
     """land ice needs no grid input of its own."""
-    plan = _plan(case_dir, tmp_path / "out", realms=["landIce"])
+    plan = _plan(case_dir, tmp_path / "out", realms=["landIce"], years="1:10:10")
     assert {step.stage for step in plan.steps} == set(STAGES)
     assert not plan.skipped
     command = _command_of(plan, "cmor-landIce-yr")
     assert command[command.index("--ice-sheet") + 1] == "gris"
+
+
+def test_landice_without_years_is_refused(case_dir, tmp_path):
+    """The record CISM writes at the start of a run would be written as a year."""
+    with pytest.raises(ValueError, match="--years is required for landIce"):
+        _plan(case_dir, tmp_path / "out", realms=["landIce"])
+
+
+def test_landice_without_years_can_still_be_validated(case_dir, tmp_path):
+    """Validation reads the output files, which are already split into years."""
+    plan = _plan(case_dir, tmp_path / "out", realms=["landIce"], stages=["validate"])
+    assert plan.for_stage("validate")
+
+
+def test_other_realms_do_not_need_years(case_dir, tmp_path):
+    """Only land ice is stamped at the end of its year."""
+    plan = _plan(case_dir, tmp_path / "out", realms=["seaIce", "land"])
+    assert plan.for_stage("cmor")
 
 
 # -------------------------------------------------- years reaching CMORization

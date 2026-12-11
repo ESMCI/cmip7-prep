@@ -45,6 +45,12 @@ from cmip7_prep.include_patterns import (
     frequencies_for_realm,
     load_include_patterns,
 )
+from cmip7_prep.time_windows import (
+    YEARS_NEEDED,
+    is_stamped_at_end,
+    needs_years,
+    stamp_years,
+)
 
 MODELS = ["cesm", "noresm"]
 
@@ -250,6 +256,20 @@ def timeseries_per_frequency(outputdir, model, realm, ice_sheet, frequencies):
             len(list(Path(outputdir).glob(f"*{pattern}*.nc"))) for pattern in patterns
         )
     return counts
+
+
+def history_is_stamped_at_end(realm, paths):
+    """Say whether a stream's history files stamp a record at the end of its period.
+
+    The first file answers for the stream.  No decoding: only the names of the
+    variables and the attributes of the time coordinate are needed.
+    """
+    if not paths:
+        return False
+    with xr.open_dataset(
+        paths[0], engine="netcdf4", decode_times=False, decode_cf=False
+    ) as ds:
+        return is_stamped_at_end(realm, ds)
 
 
 def find_unusable_files(inputdir, include_patterns, workers, logger):
@@ -485,6 +505,10 @@ def main():
         )
     logger = logging.getLogger("gen_timseries")
 
+    if needs_years(args.realm) and not args.years_spec:
+        logger.error("--years-spec is required for %s. %s", args.realm, YEARS_NEEDED)
+        sys.exit(2)
+
     # For each file in list of files - regrid data
     debug = args.debug
 
@@ -612,9 +636,28 @@ def main():
         for include_pattern in include_patterns:
             logger.info("Processing files with pattern: %s", include_pattern)
 
+            # CISM stamps a year's record on 1 January of the next year, so
+            # the years asked for are held by the stamps of one year later.
+            # cmor_driver.py places the times the same way.
+            usable = [
+                path
+                for path in find_files(inputdir, include_pattern)
+                if str(path) not in unusable_files
+            ]
+            stamped_at_end = history_is_stamped_at_end(args.realm, usable)
+            if stamped_at_end:
+                logger.info(
+                    "%s stamps a record at the end of its year; a year is taken "
+                    "from the stamp of the next year",
+                    include_pattern,
+                )
+
             for year in range(year_first, year_last + 1, nyears):
+                first_stamp, last_stamp = stamp_years(
+                    year, year + nyears - 1, stamped_at_end
+                )
                 hfp_collection = hf_collection.include([include_pattern])
-                hfp_collection = hfp_collection.include_years(year, year + nyears - 1)
+                hfp_collection = hfp_collection.include_years(first_stamp, last_stamp)
 
                 history_files = list(hfp_collection)
                 logger.info(
