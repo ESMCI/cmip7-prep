@@ -70,7 +70,7 @@ variables:
 
   cropFrac_tavg-u-hxy-u: (sumover_index(FATES_PATCHAREA_LU, indexlist=[5], dimname='fates_levlanduse'))*FATES_FRACTION
 
-  depthsl_ti-u-hxy-u: sum(DZSOI)
+  depthsl_ti-u-hxy-u: sumover_index(DZSOI, indexlist=[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25], dimname='levgrnd')
 
   esn_tavg-u-hxy-lnd: QSNOEVAP
 
