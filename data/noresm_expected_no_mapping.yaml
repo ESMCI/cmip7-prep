@@ -8,6 +8,16 @@ land:
 
   rsds_tavg-u-hxy-is  
 
+  rootd_ti-u-hxy-lnd
+
+  areacellr_ti-u-hxy-u
+
+  orog_tavg-u-hxy-is
+
+  orog_ti-u-hxy-u
+
+  mrsow_tavg-u-hxy-lnd
+
 landIce:
 
 ocean:
