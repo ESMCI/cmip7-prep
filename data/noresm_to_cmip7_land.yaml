@@ -165,8 +165,6 @@ variables:
 
   mrsol_tpt-d10cm-hxy-lnd: SOILWATER_10CM
 
-  mrsow_tavg-u-hxy-lnd: WATFC
-
   mrtws_tavg-u-hxy-lnd: TWS
 
   nbp_tavg-u-hxy-lnd: -FCO2*(12.01/44.01)
