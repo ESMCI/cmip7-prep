@@ -818,9 +818,7 @@ def _safe_eval(expr: str, local_names: Dict[str, Any]) -> Any:
 # out in the form the rest of this module works with; the CMOR table supplies
 # table, units and levels (Mapping._add_table_fields).
 
-INTENSIVE_VARS_YAML = (
-    Path(__file__).parent / "data" / "intensive_vars.yaml"
-)
+INTENSIVE_VARS_YAML = Path(__file__).parent / "data" / "intensive_vars.yaml"
 
 _IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*\b")
 
