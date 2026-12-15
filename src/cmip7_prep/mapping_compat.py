@@ -106,7 +106,7 @@ def packaged_mapping_resource(filename: str):
         True
     """
 
-    res = Path(__file__).parent.parent.parent / "data" / filename
+    res = Path(__file__).parent / "data" / filename
     return as_file(res)
 
 
@@ -338,7 +338,7 @@ def concat_pools(
 @lru_cache(maxsize=1)
 def _load_dimension_mappings() -> dict[str, Any]:
     """Read the source-dimension grouping definitions."""
-    path = Path(__file__).parent.parent.parent / "data" / "dimension_mappings.yaml"
+    path = Path(__file__).parent / "data" / "dimension_mappings.yaml"
     with open(path, encoding="utf-8") as handle:
         mappings = yaml.safe_load(handle)
     if not isinstance(mappings, dict):
@@ -819,7 +819,7 @@ def _safe_eval(expr: str, local_names: Dict[str, Any]) -> Any:
 # table, units and levels (Mapping._add_table_fields).
 
 INTENSIVE_VARS_YAML = (
-    Path(__file__).parent.parent.parent / "data" / "intensive_vars.yaml"
+    Path(__file__).parent / "data" / "intensive_vars.yaml"
 )
 
 _IDENTIFIER = re.compile(r"\b[A-Za-z_]\w*\b")

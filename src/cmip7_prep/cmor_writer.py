@@ -657,7 +657,7 @@ class CmorSession(
             "[CMOR axis debug] Defining unstructured grid for variable %s.",
             var_name,
         )
-        geo_path = Path(__file__).parent.parent.parent / "data" / "ocean_geometry.nc"
+        geo_path = Path(__file__).parent / "data" / "ocean_geometry.nc"
         if not geo_path.exists():
             raise FileNotFoundError(f"Expected geometry file not found: {geo_path}")
         ds_geo = xr.open_dataset(geo_path)
@@ -1407,7 +1407,7 @@ class CmorSession(
             logger.debug("Setting sdepth axis")
             # Read depth_bnds from the NetCDF file in the data directory
             depth_bnds_path = (
-                Path(__file__).parent.parent.parent / "data" / "depth_bnds.nc"
+                Path(__file__).parent / "data" / "depth_bnds.nc"
             )
             if not depth_bnds_path.exists():
                 raise FileNotFoundError(
@@ -1653,7 +1653,7 @@ class CmorSession(
         if set(da.dims) == {"xh", "yh"}:
             self.load_table(self.tables_root, "ocean")
             geo_path = (
-                Path(__file__).parent.parent.parent / "data" / "ocean_geometry.nc"
+                Path(__file__).parent / "data" / "ocean_geometry.nc"
             )
             if not geo_path.exists():
                 raise FileNotFoundError(f"Expected geometry file not found: {geo_path}")
