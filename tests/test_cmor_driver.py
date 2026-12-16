@@ -52,7 +52,9 @@ def test_native_seaice_label_matches_geometry(
     monkeypatch.setattr(cmor_driver, "set_cur_dataset_attribute", MagicMock())
     monkeypatch.setattr(cmor_utils, "_load_controlled_vocabulary", lambda _: {})
     monkeypatch.setattr(
-        cmor_driver, "open_native_for_cmip_vars", MagicMock(return_value=(native, [name]))
+        cmor_driver,
+        "open_native_for_cmip_vars",
+        MagicMock(return_value=(native, [name])),
     )
 
     results = cmor_driver.process_one_var(
