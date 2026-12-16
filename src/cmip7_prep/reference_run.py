@@ -545,7 +545,7 @@ def _timeseries_step(
     command = [
         # PYTHON,
         # str(Path(scripts_dir) / "gen_timeseries.py"),
-        str(Path(scripts_dir) / "gen_timeseries"),
+        "gen_timeseries",
         "--inputdir",
         str(inputdir),
         "--outputdir",
@@ -642,7 +642,7 @@ def _cmor_step(
     command = [
         # PYTHON,
         # str(Path(scripts_dir) / "cmor_driver.py"),
-        str(Path(scripts_dir) / "cmor_driver"),
+        "cmor_driver",
         "--realm",
         realm,
         "--frequency",
@@ -710,7 +710,7 @@ def _validate_step(
     command = [
         # PYTHON,
         # str(Path(scripts_dir) / "validate_cmor_output.py"),
-        str(Path(scripts_dir) / "validate_cmor_output"),
+        "validate_cmor_output",
         "--model",
         model,
         "--source-id",
