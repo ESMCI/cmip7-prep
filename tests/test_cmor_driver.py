@@ -31,7 +31,7 @@ from tests.test_cice_staggered_coords import _cice_dataset
 )
 def test_native_seaice_label_matches_geometry(
     monkeypatch, tmp_path, resolution, source, branding, point, label
-):
+):  # pylint: disable=too-many-positional-arguments
     """Use the source grid even if realization drops decoded coordinates metadata."""
     native = _cice_dataset()
     native[source].encoding["coordinates"] = native[source].attrs.pop("coordinates")
