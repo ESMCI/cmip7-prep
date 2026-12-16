@@ -220,6 +220,21 @@ def horizontal_coords_of(dataset, var_da, fallback_lat, fallback_lon):
     return lat, lon
 
 
+def cice_horizontal_coords(
+    ds: xr.Dataset, var_da: xr.DataArray
+) -> tuple[xr.DataArray | None, xr.DataArray | None]:
+    """Resolve the CICE grid point used for both geometry and grid labels."""
+    centre_lat = next(
+        (ds[name] for name in ("TLAT", "tlat", "lat", "latitude") if name in ds),
+        None,
+    )
+    centre_lon = next(
+        (ds[name] for name in ("TLON", "tlon", "lon", "longitude") if name in ds),
+        None,
+    )
+    return horizontal_coords_of(ds, var_da, centre_lat, centre_lon)
+
+
 def vertex_bounds_of(dataset, coord, coord_name: str):
     """Return the vertex bounds of a coordinate, or None if the file has none.
 
@@ -730,22 +745,7 @@ class CmorSession(
         nj = var_da.sizes["nj"]
         ni = var_da.sizes["ni"]
 
-        def _coord(dsi, *names):
-            for nm in names:
-                if nm in dsi.coords:
-                    return dsi.coords[nm]
-                if nm in dsi:
-                    return dsi[nm]
-            return None
-
-        centre_lat = _coord(ds, "TLAT", "tlat", "lat", "latitude")
-        centre_lon = _coord(ds, "TLON", "tlon", "lon", "longitude")
-
-        # Which point of the staggered grid this variable is on comes from its
-        # own 'coordinates' attribute: the velocities are on the B-grid velocity
-        # point (ULAT/ULON), the thermodynamic fields on the centre (TLAT/TLON).
-        # Taking the centre for everything put siu and siv in the wrong place.
-        grid_lat, grid_lon = horizontal_coords_of(ds, var_da, centre_lat, centre_lon)
+        grid_lat, grid_lon = cice_horizontal_coords(ds, var_da)
         if grid_lat is None or grid_lon is None:
             raise KeyError(
                 "CICE native grid requires latitude/longitude coordinates in "

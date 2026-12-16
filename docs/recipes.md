@@ -78,6 +78,20 @@ Their validation reports go under `cmor/validation_reports/targeted/`, separate
 from the full reports; a later targeted validation for the same scope replaces
 the previous targeted report.
 
+To regenerate NorESM sea-ice velocity output from existing time series, add
+these options to the original run command:
+
+```bash
+--realms seaIce --stages cmor validate \
+--variables siu_tavg-u-hxy-si siv_tavg-u-hxy-si
+```
+
+Use the affected frequencies and branded variable names. A targeted run
+doesn't need `--force`; for a whole sea-ice realm rerun, use
+`--realms seaIce --stages cmor validate --force`. Native `ULAT`/`ULON` fields
+now write under `g206`. Old `g202` copies are not removed automatically:
+validate the replacement before retiring the old copies.
+
 ## Rerun the variables a validation report found missing
 
 ```bash
