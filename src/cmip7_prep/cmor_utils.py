@@ -111,6 +111,7 @@ def build_dataset_cfg(
     realm: str = "atmos",
     license_id: str = "CC-BY-4.0",
     branch: dict | None = None,
+    cice_velocity_point: bool = False,
 ) -> dict:
     """Assemble the CMOR dataset-attribute dict for one run.
 
@@ -123,6 +124,9 @@ def build_dataset_cfg(
     the <version> directory at the end of the DRS path, and every invocation
     writing one dataset has to be given the same value.
 
+    ``cice_velocity_point`` selects the realm's optional velocity grid label
+    for a native CICE field on ULAT/ULON.
+
     ``branch`` holds the branch attributes of a run that starts from another
     run, as ``branch_time.branch_attributes`` returns them.  An empty dict
     says the run has no parent, and the parent attributes are then left out
@@ -133,9 +137,11 @@ def build_dataset_cfg(
     meta = load_regrid_maps(model).get("dataset") or {}
     base_source_id = meta.get("base_source_id")
 
-    # grid_label is the per-realm grid code from the model grid table.
     try:
-        grid_label = get_realm_row(model, resolution, realm)["grid_label"]
+        row = get_realm_row(model, resolution, realm)
+        grid_label = row["grid_label"]
+        if cice_velocity_point:
+            grid_label = row.get("velocity_grid_label", grid_label)
     except (ValueError, KeyError):
         logger.warning(
             "No grid name for model=%s resolution=%s realm=%s; defaulting "
