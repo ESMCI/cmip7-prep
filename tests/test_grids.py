@@ -66,13 +66,14 @@ class TestEveryRowIsUsable:
             assert row["input_grid"] in defined, f"{model}/{resolution}/{realm}"
 
     @pytest.mark.parametrize("model", MODELS)
-    def test_every_row_has_both_fields_and_nothing_else(self, model):
-        """Neither field may be left out, and no third field is read."""
+    def test_every_row_has_required_fields(self, model):
+        """Only native sea-ice output can declare a velocity-grid label."""
         for resolution, realm, row in _rows(model):
-            assert set(row) == {
-                "input_grid",
-                "grid_label",
-            }, f"{model}/{resolution}/{realm}"
+            required = {"input_grid", "grid_label"}
+            allowed = required | (
+                {"velocity_grid_label"} if realm == "seaIce" else set()
+            )
+            assert required <= set(row) <= allowed, f"{model}/{resolution}/{realm}"
 
     @pytest.mark.parametrize("model", MODELS)
     def test_every_resolution_defines_the_same_realms(self, model):

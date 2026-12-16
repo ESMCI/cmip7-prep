@@ -313,14 +313,16 @@ CMIP7 requires output on one. The atmosphere and land run on a spectral element
 grid, the ocean and sea ice on a tripolar grid. Regridding needs a weight file,
 and `<model>_grids.yaml` says which one to use.
 
-Each realm gets two entries. `input_grid` names the grid its history files are
-on. `grid_label` is the CMIP7 code for the grid its output lands on, and it
-appears in the output path and in the filename.
+Each realm defines an `input_grid` for its history files and a default
+`grid_label` for its CMIP7 output. The label appears in the output path and
+filename. NorESM sea ice also defines a `velocity_grid_label` for native fields
+on the CICE velocity point.
 
 | realm | input_grid | grid_label |
 |---|---|---|
 | `atmos`, `aerosol`, `atmosChem`, `land` | `ne16` at NorESM3-LM, `ne30` at NorESM3-MM | `g253`, `g106` |
-| `ocean`, `ocnBgchem`, `seaIce` | `tnx1v4` | `g202` |
+| `ocean`, `ocnBgchem` | `tnx1v4` | `g202` |
+| `seaIce` | `tnx1v4` | `g202` by default; `g206` on `ULAT`/`ULON` |
 | `landIce` | `custom` | `g194` |
 
 Only the atmosphere and land change with the resolution. `custom` means nothing

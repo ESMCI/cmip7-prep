@@ -1,22 +1,80 @@
-"""Tests for CMOR driver result handling."""
+"""Tests for CMOR driver processing and result handling."""
 
 import os
 import sys
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 # pylint: disable=wrong-import-position
+import cmor_driver
 from cmor_driver import (
     _attempted_variable_count,
     _cmor_exit_code,
     _job_name,
     _job_variable_name,
 )
+from cmip7_prep import cmor_utils
+from cmip7_prep.cmor_writer import cice_horizontal_coords
 from cmip7_prep.mapping_ownership import MappingOwnership
 from cmip7_prep.step_exit import NOTHING_TO_WRITE
 from cmip7_prep.variable_ref import VariableRef
+from tests.test_cice_staggered_coords import _cice_dataset
+
+
+@pytest.mark.parametrize("resolution", ["NorESM3-LM", "NorESM3-MM"])
+@pytest.mark.parametrize(
+    "source,branding,point,label",
+    [("siu", "si", "U", "g206"), ("siconc", "u", "T", "g202")],
+)
+def test_native_seaice_label_matches_geometry(
+    monkeypatch, tmp_path, resolution, source, branding, point, label
+):
+    """Use the source grid even if realization drops decoded coordinates metadata."""
+    native = _cice_dataset()
+    native[source].encoding["coordinates"] = native[source].attrs.pop("coordinates")
+    field = native[source].copy(deep=False)
+    field.encoding = {}
+    name = f"{source}_tavg-u-hxy-{branding}"
+    mapping = SimpleNamespace(
+        get_cfg=lambda _: {"grids": ["gn"]},
+        realize_all=MagicMock(return_value=[(field, {"raw_variables": [source]})]),
+    )
+    variable = VariableRef.from_data_request(
+        SimpleNamespace(branded_variable_name=name, physical_parameter=source)
+    )
+    session = MagicMock()
+    writer = session.return_value.__enter__.return_value
+    writer.write_variable.return_value = tmp_path / "output.nc"
+    monkeypatch.setattr(cmor_driver, "CmorSession", session)
+    monkeypatch.setattr(cmor_driver, "set_cur_dataset_attribute", MagicMock())
+    monkeypatch.setattr(cmor_utils, "_load_controlled_vocabulary", lambda _: {})
+    monkeypatch.setattr(
+        cmor_driver, "open_native_for_cmip_vars", MagicMock(return_value=(native, [name]))
+    )
+
+    results = cmor_driver.process_one_var(
+        variable,
+        mapping,
+        [],
+        tmp_path,
+        tmp_path,
+        "tnx1v4",
+        resolution,
+        "noresm",
+        realm="seaIce",
+        experiment="piControl",
+        data_version="v20261216",
+    )
+
+    assert results[-1] == (name, "ok")
+    assert session.call_args.kwargs["dataset_attrs"]["grid_label"] == label
+    written = writer.write_variable.call_args.args[0]
+    lat, lon = cice_horizontal_coords(written, written[name])
+    assert lat is not None and lon is not None
+    assert (lat.name, lon.name) == (f"{point}LAT", f"{point}LON")
 
 
 @pytest.mark.parametrize(

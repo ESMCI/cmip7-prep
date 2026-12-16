@@ -82,7 +82,7 @@ from cmip7_prep.pipeline import (
     _collect_required_model_vars,
     _filename_contains_var,
 )
-from cmip7_prep.cmor_writer import CmorSession
+from cmip7_prep.cmor_writer import CmorSession, cice_horizontal_coords
 from cmip7_prep.mom6_static import ocean_fx_fields
 from cmip7_prep.output_files import remove_superseded
 from cmip7_prep.step_exit import NOTHING_TO_WRITE
@@ -522,16 +522,23 @@ def _prepare_seaice_native(mapping, ds_native, varname, frequency):
             for gname in CICE_GRID_VARS:
                 if gname in ds_native and gname not in ds_v:
                     ds_v = ds_v.assign({gname: ds_native[gname]})
-            # realize_all need not preserve attributes, and without this the
-            # writer cannot tell which grid point the variable is on.
-            native = ds_native.get(varname)
-            # xarray moves this attribute into encoding when it decodes
-            # coordinates, so both places are checked.
-            coords_attr = getattr(native, "attrs", {}).get("coordinates") or getattr(
-                native, "encoding", {}
-            ).get("coordinates")
-            if coords_attr and "coordinates" not in ds_v[varname].attrs:
-                ds_v[varname].attrs["coordinates"] = coords_attr
+            field = ds_v[varname]
+            if not (
+                field.attrs.get("coordinates") or field.encoding.get("coordinates")
+            ):
+                # The input is named by the mapping, not by the branded output.
+                sources = variant_cfg.get("raw_variables") or []
+                source = variant_cfg.get("source") or (
+                    sources[0] if len(sources) == 1 else varname
+                )
+                native = ds_native.get(source)
+                if native is not None:
+                    coords_attr = (
+                        native.attrs.get("coordinates")
+                        or native.encoding.get("coordinates")
+                    )
+                    if coords_attr:
+                        field.attrs["coordinates"] = coords_attr
         cmor_items.append((ds_v, variant_cfg))
     return (
         cmor_items,
@@ -852,7 +859,7 @@ def process_one_var(
                 # Global/dataset attributes assembled from the CV plus the
                 # per-model dataset config; replaces the packaged cmor_dataset
                 # JSON files.  frequency, variant indices, experiment metadata
-                # and the per-realm grid_label are already baked in, so only the
+                # and the grid_label are already baked in, so only the
                 # per-variable region is set below.
                 # case_resolution, not resolution: source_id,
                 # nominal_resolution and grid_label are keyed by the resolution
@@ -860,6 +867,17 @@ def process_one_var(
                 # NorESM3-MM at 100 km), while resolution is the grid this realm
                 # regrids from.  Passing the latter (tnx1v4 for sea ice) matches
                 # nothing, and the dataset is labelled with the fallbacks.
+                cice_velocity_point = False
+                if grid == "gn" and realm == "seaIce":
+                    field = ds_cmor_write[varname]
+                    if "nj" in field.dims and "ni" in field.dims:
+                        lat, lon = cice_horizontal_coords(ds_cmor_write, field)
+                        cice_velocity_point = (
+                            lat is not None
+                            and lon is not None
+                            and str(lat.name).upper() == "ULAT"
+                            and str(lon.name).upper() == "ULON"
+                        )
                 dataset_cfg = build_dataset_cfg(
                     model=model,
                     resolution=case_resolution,
@@ -870,6 +888,7 @@ def process_one_var(
                     data_version=data_version,
                     realm=realm,
                     branch=branch,
+                    cice_velocity_point=cice_velocity_point,
                 )
                 # A rerun overwrites the log it replaces.
                 region = write_cfg.get("region", "glb")
