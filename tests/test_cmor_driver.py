@@ -107,7 +107,9 @@ def test_native_landice_grid_label(
     mapping = SimpleNamespace(get_cfg=lambda _: {"grids": ["gn"]})
     prepared = {name: SimpleNamespace(dims=("time", *xy_dims))}
     monkeypatch.setattr(
-        cmor_driver, "open_native_for_cmip_vars", MagicMock(return_value=({}, [name]))
+        cmor_driver,
+        "open_native_for_cmip_vars",
+        MagicMock(return_value=(SimpleNamespace(variables={}), [name])),
     )
     monkeypatch.setattr(
         cmor_driver,
