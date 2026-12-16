@@ -306,7 +306,7 @@ def normalize_written_cf_metadata(
     variable_id: str,
     table_path: Path | str,
     branded_name: str,
-    atmospheric_area_name: str = "areacella_ti-u-hxy-u",
+    atmospheric_area_name: str = "areacella",
 ) -> None:
     """Repair metadata that CMOR or the table can omit from hybrid output.
 
