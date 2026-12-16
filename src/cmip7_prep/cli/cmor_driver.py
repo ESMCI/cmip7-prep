@@ -533,10 +533,9 @@ def _prepare_seaice_native(mapping, ds_native, varname, frequency):
                 )
                 native = ds_native.get(source)
                 if native is not None:
-                    coords_attr = (
-                        native.attrs.get("coordinates")
-                        or native.encoding.get("coordinates")
-                    )
+                    coords_attr = native.attrs.get(
+                        "coordinates"
+                    ) or native.encoding.get("coordinates")
                     if coords_attr:
                         field.attrs["coordinates"] = coords_attr
         cmor_items.append((ds_v, variant_cfg))
