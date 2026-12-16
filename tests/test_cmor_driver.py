@@ -24,8 +24,8 @@ from cmip7_prep.variable_ref import VariableRef
 from tests.test_cice_staggered_coords import _cice_dataset
 
 
-@pytest.fixture
-def cmor_session(monkeypatch, tmp_path):
+@pytest.fixture(name="cmor_session")
+def _cmor_session(monkeypatch, tmp_path):
     """Capture the metadata passed to CMOR without writing files."""
     session = MagicMock()
     session.return_value.__enter__.return_value.write_variable.return_value = (
