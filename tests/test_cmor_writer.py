@@ -508,9 +508,7 @@ def _session(tmp_path, realm, frequency="month"):
 def test_instantaneous_hybrid_surface_pressure_shares_time_axis(tmp_path):
     """A time1 hybrid field writes its associated PS as ps on the same axis."""
     name = "hus_tpt-al-hxy-u"
-    ds = _dataset_without_time_bounds().rename_vars(
-        {_VDef.branded_variable_name: "PS"}
-    )
+    ds = _dataset_without_time_bounds().rename_vars({_VDef.branded_variable_name: "PS"})
     ds = ds.assign_coords(time=("time", [0.0, 0.25], ds.time.attrs))
     ds["PS"] = xr.full_like(ds["PS"], 100000.0).assign_attrs(units="Pa")
     ds[name] = (
