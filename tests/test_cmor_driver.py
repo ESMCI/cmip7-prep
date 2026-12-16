@@ -31,7 +31,7 @@ from tests.test_cice_staggered_coords import _cice_dataset
 )
 def test_native_seaice_label_matches_geometry(
     monkeypatch, tmp_path, resolution, source, branding, point, label
-):
+):  # pylint: disable=too-many-positional-arguments
     """Use the source grid even if realization drops decoded coordinates metadata."""
     native = _cice_dataset()
     native[source].encoding["coordinates"] = native[source].attrs.pop("coordinates")
@@ -52,7 +52,9 @@ def test_native_seaice_label_matches_geometry(
     monkeypatch.setattr(cmor_driver, "set_cur_dataset_attribute", MagicMock())
     monkeypatch.setattr(cmor_utils, "_load_controlled_vocabulary", lambda _: {})
     monkeypatch.setattr(
-        cmor_driver, "open_native_for_cmip_vars", MagicMock(return_value=(native, [name]))
+        cmor_driver,
+        "open_native_for_cmip_vars",
+        MagicMock(return_value=(native, [name])),
     )
 
     results = cmor_driver.process_one_var(
