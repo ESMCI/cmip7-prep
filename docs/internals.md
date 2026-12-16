@@ -48,6 +48,11 @@ cl_tavg-al-hxy-u:
     - model_var: CLOUD
 ```
 
+For instantaneous hybrid-level fields such as `hus_tpt-al-hxy-u`, the main
+field and its surface pressure share CMOR's `time1` axis. The writer uses the
+`ps1` formula-table entry for that axis; the NetCDF variable is still named
+`ps`. Period means continue to use the `ps` entry on `time`.
+
 `data/schemas/mapping.schema.yaml` is the schema these files are validated
 against.
 
