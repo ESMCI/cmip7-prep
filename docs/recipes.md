@@ -92,6 +92,13 @@ doesn't need `--force`; for a whole sea-ice realm rerun, use
 now write under `g206`. Old `g202` copies are not removed automatically:
 validate the replacement before retiring the old copies.
 
+For Greenland CISM, use `--realms landIce --ice-sheet gris --frequencies yr`
+and select the affected variables with `--variables`, for example
+`xvelsurf_tavg-u-hxy-is` and `yvelsurf_tavg-u-hxy-is`. With
+`--stages cmor validate`, existing time series are reused. Native velocity
+fields now write under `g193`; mass-point fields stay on `g194`. Validate the
+replacement before retiring any old velocity files under `g194`.
+
 ## Rerun the variables a validation report found missing
 
 ```bash

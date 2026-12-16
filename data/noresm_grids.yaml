@@ -38,7 +38,8 @@ resolutions:
 #                CISM land-ice output is georeferenced from its projected x/y
 #                coordinates instead.
 #   grid_label   the default CMIP7 grid code for output from the realm.
-#   velocity_grid_label  the CMIP7 code for native CICE ULAT/ULON output.
+#   velocity_grid_label  the CMIP7 code for native CICE ULAT/ULON output or
+#                        Greenland CISM x0/y0 output.
 #
 # Only the atmosphere and land change with the resolution.  The ocean, sea-ice
 # and land-ice rows are deliberately identical between ne16 and ne30, because
@@ -53,7 +54,7 @@ grid_names_per_realm:
     ocean: {input_grid: tnx1v4, grid_label: g202}
     ocnBgchem: {input_grid: tnx1v4, grid_label: g202}
     seaIce: {input_grid: tnx1v4, grid_label: g202, velocity_grid_label: g206}
-    landIce: {input_grid: custom, grid_label: g194}
+    landIce: {input_grid: custom, grid_label: g194, velocity_grid_label: g193}
   NorESM3-MM:
     atmos: {input_grid: ne30, grid_label: g106}
     aerosol: {input_grid: ne30, grid_label: g106}
@@ -62,7 +63,7 @@ grid_names_per_realm:
     ocean: {input_grid: tnx1v4, grid_label: g202}
     ocnBgchem: {input_grid: tnx1v4, grid_label: g202}
     seaIce: {input_grid: tnx1v4, grid_label: g202, velocity_grid_label: g206}
-    landIce: {input_grid: custom, grid_label: g194}
+    landIce: {input_grid: custom, grid_label: g194, velocity_grid_label: g193}
 
   # To add a resolution, uncomment and fill in every field for the grids that
   # case ran.  Name it 'custom' to run a case this table does not otherwise
