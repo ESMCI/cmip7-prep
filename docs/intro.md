@@ -315,15 +315,15 @@ and `<model>_grids.yaml` says which one to use.
 
 Each realm defines an `input_grid` for its history files and a default
 `grid_label` for its CMIP7 output. The label appears in the output path and
-filename. NorESM sea ice also defines a `velocity_grid_label` for native fields
-on the CICE velocity point.
+filename. NorESM also defines a `velocity_grid_label` for native CICE velocity
+fields and for native Greenland CISM velocity fields.
 
 | realm | input_grid | grid_label |
 |---|---|---|
 | `atmos`, `aerosol`, `atmosChem`, `land` | `ne16` at NorESM3-LM, `ne30` at NorESM3-MM | `g253`, `g106` |
 | `ocean`, `ocnBgchem` | `tnx1v4` | `g202` |
 | `seaIce` | `tnx1v4` | `g202` by default; `g206` on `ULAT`/`ULON` |
-| `landIce` | `custom` | `g194` |
+| `landIce` (Greenland) | `custom` | `g194` on `x1`/`y1`; `g193` on `x0`/`y0` |
 
 Only the atmosphere and land change with the resolution. `custom` means nothing
 is regridded, because those variables already carry latitude and longitude.

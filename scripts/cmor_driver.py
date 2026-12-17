@@ -73,7 +73,12 @@ from cmip7_prep.mapping_ownership import (
     load_mapping_catalog,
     mapping_owners,
 )
-from cmip7_prep.grids import MODEL_RESOLUTIONS, CICE_GRID_VARS, resolution_for
+from cmip7_prep.grids import (
+    MODEL_RESOLUTIONS,
+    CICE_GRID_VARS,
+    cism_horizontal_dims,
+    resolution_for,
+)
 from cmip7_prep.regrid import zonal_mean_on_pressure_grid, regrid_to_latlon_ds
 from cmip7_prep.pipeline import (
     realize_regrid_prepare,
@@ -866,17 +871,21 @@ def process_one_var(
                 # NorESM3-MM at 100 km), while resolution is the grid this realm
                 # regrids from.  Passing the latter (tnx1v4 for sea ice) matches
                 # nothing, and the dataset is labelled with the fallbacks.
-                cice_velocity_point = False
+                native_velocity_point = False
                 if grid == "gn" and realm == "seaIce":
                     field = ds_cmor_write[varname]
                     if "nj" in field.dims and "ni" in field.dims:
                         lat, lon = cice_horizontal_coords(ds_cmor_write, field)
-                        cice_velocity_point = (
+                        native_velocity_point = (
                             lat is not None
                             and lon is not None
                             and str(lat.name).upper() == "ULAT"
                             and str(lon.name).upper() == "ULON"
                         )
+                elif grid == "gn" and realm == "landIce" and ice_sheet == "gris":
+                    native_velocity_point = cism_horizontal_dims(
+                        ds_cmor_write[varname].dims
+                    ) == ("x0", "y0")
                 dataset_cfg = build_dataset_cfg(
                     model=model,
                     resolution=case_resolution,
@@ -887,7 +896,7 @@ def process_one_var(
                     data_version=data_version,
                     realm=realm,
                     branch=branch,
-                    cice_velocity_point=cice_velocity_point,
+                    native_velocity_point=native_velocity_point,
                 )
                 # A rerun overwrites the log it replaces.
                 region = write_cfg.get("region", "glb")

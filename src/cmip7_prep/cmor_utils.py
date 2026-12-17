@@ -111,7 +111,7 @@ def build_dataset_cfg(
     realm: str = "atmos",
     license_id: str = "CC-BY-4.0",
     branch: dict | None = None,
-    cice_velocity_point: bool = False,
+    native_velocity_point: bool = False,
 ) -> dict:
     """Assemble the CMOR dataset-attribute dict for one run.
 
@@ -124,8 +124,8 @@ def build_dataset_cfg(
     the <version> directory at the end of the DRS path, and every invocation
     writing one dataset has to be given the same value.
 
-    ``cice_velocity_point`` selects the realm's optional velocity grid label
-    for a native CICE field on ULAT/ULON.
+    ``native_velocity_point`` selects the realm's optional velocity grid label
+    when the field is on the velocity grid that label describes.
 
     ``branch`` holds the branch attributes of a run that starts from another
     run, as ``branch_time.branch_attributes`` returns them.  An empty dict
@@ -140,7 +140,7 @@ def build_dataset_cfg(
     try:
         row = get_realm_row(model, resolution, realm)
         grid_label = row["grid_label"]
-        if cice_velocity_point:
+        if native_velocity_point:
             grid_label = row.get("velocity_grid_label", grid_label)
     except (ValueError, KeyError):
         logger.warning(

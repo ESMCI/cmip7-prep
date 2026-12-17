@@ -24,7 +24,7 @@ import netCDF4
 
 import numpy as np
 import xarray as xr
-from .grids import CICE_BOUNDS_BY_COORD
+from .grids import CICE_BOUNDS_BY_COORD, cism_horizontal_dims
 from .cmor_utils import (
     get_cmor_attr,
     set_cmor_attr,
@@ -852,15 +852,13 @@ class CmorSession(
             project_xy_to_latlon,
         )
 
-        if "x1" in var_da.dims and "y1" in var_da.dims:
-            xname, yname = "x1", "y1"
-        elif "x0" in var_da.dims and "y0" in var_da.dims:
-            xname, yname = "x0", "y0"
-        else:
+        xy_dims = cism_horizontal_dims(var_da.dims)
+        if xy_dims is None:
             raise KeyError(
                 f"CISM native grid: variable '{var_name}' has neither x1/y1 nor "
                 f"x0/y0 dims; got {tuple(var_da.dims)}."
             )
+        xname, yname = xy_dims
 
         if self._ice_sheet is None:
             raise ValueError(
@@ -1081,9 +1079,7 @@ class CmorSession(
         elif "nj" in var_dims and "ni" in var_dims:
             grid_id = self._define_cice_grid(ds, var_name, var_da)
 
-        elif ("x1" in var_dims and "y1" in var_dims) or (
-            "x0" in var_dims and "y0" in var_dims
-        ):
+        elif cism_horizontal_dims(var_dims) is not None:
             grid_id = self._define_cism_grid(ds, var_name, var_da)
 
         # -------------------------
