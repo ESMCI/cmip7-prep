@@ -24,14 +24,27 @@ from cmip7_prep.variable_ref import VariableRef
 from tests.test_cice_staggered_coords import _cice_dataset
 
 
+@pytest.fixture(name="cmor_session")
+def _cmor_session(monkeypatch, tmp_path):
+    """Capture the metadata passed to CMOR without writing files."""
+    session = MagicMock()
+    session.return_value.__enter__.return_value.write_variable.return_value = (
+        tmp_path / "output.nc"
+    )
+    monkeypatch.setattr(cmor_driver, "CmorSession", session)
+    monkeypatch.setattr(cmor_driver, "set_cur_dataset_attribute", MagicMock())
+    monkeypatch.setattr(cmor_utils, "_load_controlled_vocabulary", lambda _: {})
+    return session
+
+
 @pytest.mark.parametrize("resolution", ["NorESM3-LM", "NorESM3-MM"])
 @pytest.mark.parametrize(
     "source,branding,point,label",
     [("siu", "si", "U", "g206"), ("siconc", "u", "T", "g202")],
 )
 def test_native_seaice_label_matches_geometry(
-    monkeypatch, tmp_path, resolution, source, branding, point, label
-):
+    monkeypatch, tmp_path, cmor_session, resolution, source, branding, point, label
+):  # pylint: disable=too-many-positional-arguments
     """Use the source grid even if realization drops decoded coordinates metadata."""
     native = _cice_dataset()
     native[source].encoding["coordinates"] = native[source].attrs.pop("coordinates")
@@ -45,14 +58,10 @@ def test_native_seaice_label_matches_geometry(
     variable = VariableRef.from_data_request(
         SimpleNamespace(branded_variable_name=name, physical_parameter=source)
     )
-    session = MagicMock()
-    writer = session.return_value.__enter__.return_value
-    writer.write_variable.return_value = tmp_path / "output.nc"
-    monkeypatch.setattr(cmor_driver, "CmorSession", session)
-    monkeypatch.setattr(cmor_driver, "set_cur_dataset_attribute", MagicMock())
-    monkeypatch.setattr(cmor_utils, "_load_controlled_vocabulary", lambda _: {})
     monkeypatch.setattr(
-        cmor_driver, "open_native_for_cmip_vars", MagicMock(return_value=(native, [name]))
+        cmor_driver,
+        "open_native_for_cmip_vars",
+        MagicMock(return_value=(native, [name])),
     )
 
     results = cmor_driver.process_one_var(
@@ -70,11 +79,62 @@ def test_native_seaice_label_matches_geometry(
     )
 
     assert results[-1] == (name, "ok")
-    assert session.call_args.kwargs["dataset_attrs"]["grid_label"] == label
+    assert cmor_session.call_args.kwargs["dataset_attrs"]["grid_label"] == label
+    writer = cmor_session.return_value.__enter__.return_value
     written = writer.write_variable.call_args.args[0]
     lat, lon = cice_horizontal_coords(written, written[name])
     assert lat is not None and lon is not None
     assert (lat.name, lon.name) == (f"{point}LAT", f"{point}LON")
+
+
+@pytest.mark.parametrize(
+    "resolution,ice_sheet,source,xy_dims,label",
+    [
+        ("NorESM3-LM", "gris", "xvelsurf", ("y0", "x0"), "g193"),
+        ("NorESM3-MM", "gris", "yvelsurf", ("y0", "x0"), "g193"),
+        ("NorESM3-LM", "gris", "litemptop", ("y1", "x1"), "g194"),
+        ("NorESM3-LM", "ais", "xvelsurf", ("y0", "x0"), "g194"),
+    ],
+)
+def test_native_landice_grid_label(
+    monkeypatch, tmp_path, cmor_session, resolution, ice_sheet, source, xy_dims, label
+):  # pylint: disable=too-many-positional-arguments
+    """Only Greenland velocity output uses the Greenland velocity-grid code."""
+    name = f"{source}_tavg-u-hxy-is"
+    variable = VariableRef.from_data_request(
+        SimpleNamespace(branded_variable_name=name, physical_parameter=source)
+    )
+    mapping = SimpleNamespace(get_cfg=lambda _: {"grids": ["gn"]})
+    prepared = {name: SimpleNamespace(dims=("time", *xy_dims))}
+    monkeypatch.setattr(
+        cmor_driver,
+        "open_native_for_cmip_vars",
+        MagicMock(return_value=(SimpleNamespace(variables={}), [name])),
+    )
+    monkeypatch.setattr(
+        cmor_driver,
+        "_prepare_native",
+        MagicMock(return_value=([(prepared, {})], "native grid")),
+    )
+
+    results = cmor_driver.process_one_var(
+        variable,
+        mapping,
+        [],
+        tmp_path,
+        tmp_path,
+        "custom",
+        resolution,
+        "noresm",
+        realm="landIce",
+        frequency="yr",
+        ice_sheet=ice_sheet,
+        experiment="esm-piControl",
+        data_version="v20261216",
+    )
+
+    assert results[-1] == (name, "ok")
+    assert cmor_session.call_args.kwargs["dataset_attrs"]["grid_label"] == label
 
 
 @pytest.mark.parametrize(

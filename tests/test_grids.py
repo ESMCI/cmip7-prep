@@ -67,11 +67,11 @@ class TestEveryRowIsUsable:
 
     @pytest.mark.parametrize("model", MODELS)
     def test_every_row_has_required_fields(self, model):
-        """Only native sea-ice output can declare a velocity-grid label."""
+        """Only native sea-ice and land-ice output can declare a velocity label."""
         for resolution, realm, row in _rows(model):
             required = {"input_grid", "grid_label"}
             allowed = required | (
-                {"velocity_grid_label"} if realm == "seaIce" else set()
+                {"velocity_grid_label"} if realm in ("seaIce", "landIce") else set()
             )
             assert required <= set(row) <= allowed, f"{model}/{resolution}/{realm}"
 

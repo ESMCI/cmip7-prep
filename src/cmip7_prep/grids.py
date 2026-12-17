@@ -16,6 +16,8 @@ all, nothing is regridded, since that is all that can be assumed.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Hashable
+
 from .regrid_maps import get_realm_row, load_regrid_maps
 
 # Resolutions the case may have been run at, as accepted on the command line.
@@ -74,3 +76,11 @@ CICE_BOUNDS_BY_COORD = {
 # copied over -- all of them, so a velocity variable keeps ULAT/ULON and not
 # just the centre (issue #115).
 CICE_GRID_VARS = tuple(CICE_BOUNDS_BY_COORD) + tuple(CICE_BOUNDS_BY_COORD.values())
+
+
+def cism_horizontal_dims(dims: Collection[Hashable]) -> tuple[str, str] | None:
+    """Return the projected x/y dimensions of a CISM mass or velocity field."""
+    for x, y in (("x1", "y1"), ("x0", "y0")):
+        if x in dims and y in dims:
+            return x, y
+    return None
