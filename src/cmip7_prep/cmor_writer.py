@@ -1159,6 +1159,9 @@ class CmorSession(
                 self.primarytable,
             )
 
+        # Both formula entries are written as "ps", but only ps1 accepts time1.
+        ps_formula_entry = "ps1" if time_entry == "time1" else "ps"
+
         # -------------------------
         # --- vertical: standard_hybrid_sigma_half
         # -------------------------
@@ -1234,11 +1237,11 @@ class CmorSession(
                 zfactor_values=hybrid_reference_pressure_in_pa(ds),
             )
 
-            # ps(time,lat,lon) zfactor must be DEFINED before the main variable
+            # Define the surface pressure z-factor before the main variable.
             ps_values = pressure_values_in_pa(ds[ps_name], ps_name)
             ps_zvar_id = cmor.zfactor(
                 zaxis_id=alevh_id,
-                zfactor_name="ps",
+                zfactor_name=ps_formula_entry,
                 units="Pa",
                 axis_ids=[
                     time_id,
@@ -1322,12 +1325,12 @@ class CmorSession(
                 zfactor_values=hybrid_reference_pressure_in_pa(ds),
             )
 
-            # ps(time,lat,lon) zfactor must be DEFINED before the main variable
+            # Define the surface pressure z-factor before the main variable.
             ps_da = ds[ps_name]  # ensure units are Pa
             ps_values = pressure_values_in_pa(ps_da, ps_name)
             ps_zvar_id = cmor.zfactor(
                 zaxis_id=alev_id,
-                zfactor_name="ps",
+                zfactor_name=ps_formula_entry,
                 units="Pa",
                 axis_ids=[
                     time_id,

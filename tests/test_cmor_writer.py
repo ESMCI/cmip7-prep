@@ -2,6 +2,8 @@
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+
 import numpy as np
 import pytest
 import xarray as xr
@@ -481,13 +483,13 @@ class _CMIPVar:  # pylint: disable=too-few-public-methods
     branded_variable_name = BrandedName()
 
 
-def _session(tmp_path, realm):
+def _session(tmp_path, realm, frequency="month"):
     """Return a CmorSession for one realm, writing into tmp_path."""
     dataset_cfg = build_dataset_cfg(
         model="cesm",
         resolution="ne30",
         experiment="piControl",
-        frequency="month",
+        frequency=frequency,
         ripf="r1i1p1f1",
         tables_root=Path(__file__).parent.parent / "cmip7-cmor-tables",
         data_version="v20200101",
@@ -498,8 +500,47 @@ def _session(tmp_path, realm):
         dataset_attrs=dataset_cfg,
         log_dir=tmp_path,
         log_name=f"cmor_{realm}.log",
+        outdir=tmp_path,
         realm=realm,
     )
+
+
+def test_instantaneous_hybrid_surface_pressure_shares_time_axis(tmp_path):
+    """A time1 hybrid field writes its associated PS as ps on the same axis."""
+    name = "hus_tpt-al-hxy-u"
+    ds = _dataset_without_time_bounds().rename_vars({_VDef.branded_variable_name: "PS"})
+    ds = ds.assign_coords(time=("time", [0.0, 0.25], ds.time.attrs))
+    ds["PS"] = xr.full_like(ds["PS"], 100000.0).assign_attrs(units="Pa")
+    ds[name] = (
+        xr.full_like(ds["PS"], 0.001)
+        .expand_dims(lev=[0.25, 0.75])
+        .transpose("time", "lev", "lat", "lon")
+    )
+    ds["hyam"] = ("lev", [0.0, 0.0])
+    ds["hybm"] = ("lev", [0.25, 0.75])
+    ds["hyai"] = ("ilev", [0.0, 0.0, 0.0])
+    ds["hybi"] = ("ilev", [0.0, 0.5, 1.0])
+    variable = SimpleNamespace(branded_variable_name=SimpleNamespace(name=name))
+    vdef = SimpleNamespace(
+        name="hus",
+        branded_variable_name=name,
+        units="1",
+        table="atmos",
+        levels={"name": "standard_hybrid_sigma"},
+    )
+
+    with _session(tmp_path, "atmos", frequency="6hr") as session:
+        written_path = session.write_variable(ds, variable, vdef)
+
+    with xr.open_dataset(
+        written_path, decode_times=False, decode_coords=False
+    ) as written:
+        assert written["hus"].dims == ("time", "lev", "lat", "lon")
+        assert written["ps"].dims == ("time", "lat", "lon")
+        assert written.sizes["time"] == ds.sizes["time"]
+        assert "bounds" not in written["time"].attrs
+        assert "ps: ps" in written["lev"].attrs["formula_terms"]
+        np.testing.assert_allclose(written["ps"].values, ds["PS"].values)
 
 
 def test_missing_time_bounds_are_an_error_outside_land_ice(tmp_path):
