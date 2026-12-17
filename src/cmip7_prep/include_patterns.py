@@ -39,7 +39,7 @@ import yaml
 
 logger = logging.getLogger(__name__)
 
-DATA_DIR = Path(__file__).parent.parent.parent / "data"
+DATA_DIR = Path(__file__).parent / "data"
 
 
 @lru_cache(maxsize=None)

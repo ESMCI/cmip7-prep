@@ -56,7 +56,7 @@ from cmip7_prep.output_files import files_in_years, redundant_pairs
 from cmip7_prep.pipeline import _filename_contains_var
 from cmip7_prep.time_windows import select_years, year_range
 from cmip7_prep.worker_lifetime import die_with_parent
-from cmor_driver import REALM_YAML_MAP, _peak_worker_memory_gb
+from cmip7_prep.cli.cmor_driver import REALM_YAML_MAP, _peak_worker_memory_gb
 
 logger = logging.getLogger("cmip7_prep.validate_cmor_output")
 
@@ -2060,7 +2060,7 @@ def main() -> int:
         print(f"Map plots written to {plot_dir}")
 
     if args.html or args.html_dir:
-        from build_validation_html import build_site
+        from cmip7_prep.build_validation_html import build_site
 
         index_path = build_site(report_dir.parent, args.html_dir)
         print(f"HTML interface written to {index_path}")

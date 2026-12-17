@@ -15,9 +15,7 @@ import jsonschema
 from jsonschema.exceptions import best_match
 import yaml
 
-SCHEMA_PATH = (
-    Path(__file__).parent.parent.parent / "data" / "schemas" / "mapping.schema.yaml"
-)
+SCHEMA_PATH = Path(__file__).parent / "data" / "schemas" / "mapping.schema.yaml"
 
 
 @lru_cache(maxsize=None)

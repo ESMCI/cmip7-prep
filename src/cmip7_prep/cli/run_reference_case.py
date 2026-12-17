@@ -39,7 +39,7 @@ import time
 from pathlib import Path
 
 _LOCAL_PATH = Path(__file__).resolve().parent
-sys.path.insert(0, str(_LOCAL_PATH.parent / "src"))
+# sys.path.insert(0, str(_LOCAL_PATH.parent / "src"))
 
 # pylint: disable=wrong-import-position
 from cmip7_prep.time_windows import year_windows
@@ -64,7 +64,7 @@ from cmip7_prep.reference_run import (
     record_data_version,
     source_id_for_resolution,
 )
-from build_validation_html import build_site
+from cmip7_prep.build_validation_html import build_site
 
 logger = logging.getLogger("run_reference_case")
 
